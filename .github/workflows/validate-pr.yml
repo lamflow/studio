@@ -38,6 +38,9 @@ jobs:
       - name: Run static pipeline validator security & regression tests
         run: npm run test:validate
 
+      - name: Run Studio <-> lmflow runtime protocol v1.1 tests
+        run: npm run test:remote
+
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
         with:
