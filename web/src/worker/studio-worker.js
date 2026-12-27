@@ -10,6 +10,8 @@ import initWasm, {
   init_studio,
   register_js_kernel,
   run_rgba_graph,
+  run_audio_graph,
+  AudioGraphSession,
   run_feedback_graph,
   FeedbackGraphSession,
   run_preprocess_graph,
@@ -40,6 +42,11 @@ const loadedPipelineKernelPromises = new Map();
 const registeredJsKernels = new Set();
 let feedbackSession = null;
 let feedbackSessionKey = "";
+let audioSession = null;
+let audioSessionKey = "";
+let audioStreamPort = null;
+let audioStreamLang = "zh";
+let audioStreamLastTelemetryMs = 0;
 
 function normalizeJsKernelFactory(spec, name) {
   if (typeof spec === "function") {
@@ -100,6 +107,48 @@ function closeFeedbackSession() {
     feedbackSession = null;
     feedbackSessionKey = "";
   }
+}
+
+function closeAudioSession({ closePort = true } = {}) {
+  if (audioSession) {
+    try {
+      audioSession.close?.();
+    } catch {
+      // ignore
+    }
+    try {
+      audioSession.free?.();
+    } catch {
+      // ignore
+    }
+    audioSession = null;
+    audioSessionKey = "";
+  }
+  if (closePort && audioStreamPort) {
+    try {
+      audioStreamPort.onmessage = null;
+      audioStreamPort.close?.();
+    } catch {
+      // ignore
+    }
+    audioStreamPort = null;
+  }
+}
+
+function buildAudioTimeline(stats) {
+  const executed = stats.filter((s) => Number(s.processed || 0) > 0);
+  return buildLinearTimeline(
+    (executed.length ? executed : stats).map((s) => {
+      const kname = s.kernelName || s.nodeName;
+      return {
+        id: s.nodeName,
+        label: s.nodeName,
+        kernel: kname,
+        durationMs: Number((Number(s.totalProcessUs || 0) / 1000).toFixed(2)),
+        backend: registeredJsKernels.has(kname) ? "js" : "cpu",
+      };
+    })
+  );
 }
 
 function safeParseJsonObj(raw) {
@@ -648,6 +697,7 @@ self.onmessage = async (event) => {
 
     if (type === "release_resources") {
       closeFeedbackSession();
+      closeAudioSession();
       matteCache.clear();
       depthCache.clear();
       srCache.clear();
@@ -661,6 +711,7 @@ self.onmessage = async (event) => {
 
     if (type === "clear_model_cache") {
       closeFeedbackSession();
+      closeAudioSession();
       await releaseAllSessions();
       matteCache.clear();
       depthCache.clear();
@@ -1715,6 +1766,250 @@ self.onmessage = async (event) => {
         },
         [outRgba.buffer]
       );
+      return;
+    }
+
+    if (type === "run_audio") {
+      const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
+      const pcm = new Float32Array(msg.samplesBuffer);
+      const channels = Math.max(1, Number(msg.channels || 1));
+      const sampleRate = Math.max(8000, Math.min(192000, Number(msg.sampleRate || 24000)));
+
+      if (!msg.silent) {
+        self.postMessage({
+          id,
+          progress: true,
+          stage: en
+            ? "Running LMFlow streaming audio DSP graph…"
+            : "正在通过 LMFlow 音频算子图处理语音…",
+        });
+      }
+
+      let outPcm, outCh, outSr, outDot, outDiagDot, outSteps, stats, timings, outputMeta;
+      const sampleCount = Math.floor(pcm.length / channels);
+      const res = run_audio_graph(msg.yaml, pcm, channels, sampleCount, sampleRate);
+      try {
+        outPcm = new Float32Array(res.pcm);
+        outCh = res.channels;
+        outSr = res.sampleRate;
+        outDot = res.dot || "";
+        outDiagDot = res.diagDot || "";
+        outSteps = res.steps;
+        outputMeta = safeParseJsonObj(res.outputMetaJson);
+        ({ stats, timings } = parseNodeStats(res.nodeStatsJson));
+      } finally {
+        res.free?.();
+      }
+
+      const timeline = buildAudioTimeline(stats);
+      self.postMessage(
+        {
+          id,
+          ok: true,
+          result: {
+            samplesBuffer: outPcm.buffer,
+            channels: outCh,
+            sampleRate: outSr,
+            timings,
+            nodeStats: stats,
+            skippedNodes: [],
+            outputMeta,
+            timeline,
+            dot: outDot,
+            diagDot: outDiagDot,
+            steps: outSteps,
+            engineLabel: en ? "LMFlow-AI · Streaming Audio" : "LMFlow-AI · 实时音频流",
+            ep: epText(false, lang),
+            postBackend: "js",
+            abiVersion: meta.lmflowAbiVersion,
+          },
+        },
+        [outPcm.buffer]
+      );
+      return;
+    }
+
+    if (type === "audio_stream_start") {
+      const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
+      closeAudioSession({ closePort: true });
+
+      audioSession = new AudioGraphSession(msg.yaml);
+      audioSessionKey = msg.yaml;
+      audioStreamLang = lang;
+      audioStreamLastTelemetryMs = 0;
+
+      if (msg.port) {
+        audioStreamPort = msg.port;
+        audioStreamPort.onmessage = (portEvt) => {
+          const d = portEvt.data;
+          if (!d || d.type !== "chunk" || !audioSession) return;
+          const t0 = performance.now();
+          const inPcm = new Float32Array(d.pcm);
+          const sr = Math.max(8000, Math.min(192000, Number(d.sampleRate || 24000)));
+          const ch = Math.max(1, Number(d.channels || 1));
+          let outPcm, stats, timings, outputMeta, outDot, outDiagDot, outSteps;
+          try {
+            const chunkSamples = Math.floor(inPcm.length / ch);
+            const res = audioSession.step(inPcm, ch, chunkSamples, sr);
+            try {
+              outPcm = new Float32Array(res.pcm);
+              outputMeta = safeParseJsonObj(res.outputMetaJson);
+              outDot = res.dot || "";
+              outDiagDot = res.diagDot || "";
+              outSteps = res.steps;
+              ({ stats, timings } = parseNodeStats(res.nodeStatsJson));
+            } finally {
+              res.free?.();
+            }
+          } catch (stepErr) {
+            self.postMessage({
+              event: "audio_stream_error",
+              error: stepErr?.message || String(stepErr),
+            });
+            return;
+          }
+
+          const chunkMs = Number((performance.now() - t0).toFixed(2));
+          // Keep a compact waveform preview copy before transferring the buffer to AudioWorklet
+          const now = performance.now();
+          let previewPeaks = null;
+          const sendTelemetry = now - audioStreamLastTelemetryMs >= 110;
+          if (sendTelemetry) {
+            audioStreamLastTelemetryMs = now;
+            const bins = 32;
+            previewPeaks = new Float32Array(bins);
+            const stride = Math.max(1, Math.floor(outPcm.length / bins));
+            for (let b = 0; b < bins; b++) {
+              const start = b * stride;
+              const end = Math.min(outPcm.length, start + stride);
+              let maxAbs = 0;
+              for (let i = start; i < end; i++) {
+                const a = Math.abs(outPcm[i]);
+                if (a > maxAbs) maxAbs = a;
+              }
+              previewPeaks[b] = maxAbs;
+            }
+          }
+
+          audioStreamPort?.postMessage(
+            {
+              type: "processed",
+              pcm: outPcm.buffer,
+              sampleRate: sr,
+              chunkMs,
+            },
+            [outPcm.buffer]
+          );
+
+          if (sendTelemetry) {
+            const timeline = buildAudioTimeline(stats);
+            self.postMessage(
+              {
+                event: "audio_stream_telemetry",
+                telemetry: {
+                  chunkMs,
+                  sampleRate: sr,
+                  chunkSamples: inPcm.length,
+                  timings,
+                  nodeStats: stats,
+                  outputMeta,
+                  timeline,
+                  dot: outDot,
+                  diagDot: outDiagDot,
+                  steps: outSteps,
+                  peaks: Array.from(previewPeaks),
+                  engineLabel: isEn(audioStreamLang)
+                    ? "LMFlow-AI · Live AudioWorklet"
+                    : "LMFlow-AI · 实时流式变音",
+                },
+              }
+            );
+          }
+        };
+      }
+
+      self.postMessage({
+        id,
+        ok: true,
+        result: {
+          started: true,
+          abiVersion: meta.lmflowAbiVersion,
+        },
+      });
+      return;
+    }
+
+    if (type === "audio_stream_update") {
+      await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
+      if (audioSession && msg.yaml && msg.yaml !== audioSessionKey) {
+        closeAudioSession({ closePort: false });
+        audioSession = new AudioGraphSession(msg.yaml);
+        audioSessionKey = msg.yaml;
+      }
+      self.postMessage({ id, ok: true, result: { updated: Boolean(audioSession) } });
+      return;
+    }
+
+    if (type === "audio_stream_step") {
+      const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
+      if (!audioSession || (msg.yaml && msg.yaml !== audioSessionKey)) {
+        closeAudioSession({ closePort: false });
+        audioSession = new AudioGraphSession(msg.yaml);
+        audioSessionKey = msg.yaml;
+      }
+      const inPcm = new Float32Array(msg.samplesBuffer);
+      const ch = Math.max(1, Number(msg.channels || 1));
+      const sr = Math.max(8000, Math.min(192000, Number(msg.sampleRate || 24000)));
+      let outPcm, outCh, outSr, outDot, outDiagDot, outSteps, stats, timings, outputMeta;
+      const chunkSamples = Math.floor(inPcm.length / ch);
+      const res = audioSession.step(inPcm, ch, chunkSamples, sr);
+      try {
+        outPcm = new Float32Array(res.pcm);
+        outCh = res.channels;
+        outSr = res.sampleRate;
+        outDot = res.dot || "";
+        outDiagDot = res.diagDot || "";
+        outSteps = res.steps;
+        outputMeta = safeParseJsonObj(res.outputMetaJson);
+        ({ stats, timings } = parseNodeStats(res.nodeStatsJson));
+      } finally {
+        res.free?.();
+      }
+      const timeline = buildAudioTimeline(stats);
+      self.postMessage(
+        {
+          id,
+          ok: true,
+          result: {
+            samplesBuffer: outPcm.buffer,
+            channels: outCh,
+            sampleRate: outSr,
+            timings,
+            nodeStats: stats,
+            skippedNodes: [],
+            outputMeta,
+            timeline,
+            dot: outDot,
+            diagDot: outDiagDot,
+            steps: outSteps,
+            engineLabel: en ? "LMFlow-AI · Streaming Audio" : "LMFlow-AI · 实时音频流",
+            ep: epText(false, lang),
+            postBackend: "js",
+            abiVersion: meta.lmflowAbiVersion,
+          },
+        },
+        [outPcm.buffer]
+      );
+      return;
+    }
+
+    if (type === "audio_stream_stop") {
+      closeAudioSession({ closePort: true });
+      self.postMessage({ id, ok: true, result: { stopped: true } });
       return;
     }
 

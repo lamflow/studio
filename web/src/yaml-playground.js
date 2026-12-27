@@ -411,8 +411,13 @@ export function buildIframeSnippet(pageUrl, { height = 620, hideControls = false
 export function buildCliRunSnippet(slug, yamlText, category = "image") {
   const safeSlug = String(slug || "pipeline").replace(/[^a-z0-9-_]/gi, "-");
   const isVideo = category === "video";
-  const inFile = isVideo ? "./input.mp4" : "./input.png";
-  const outFile = isVideo ? `./${safeSlug}-out.mp4` : `./${safeSlug}-out.png`;
+  const isAudio = category === "audio";
+  const inFile = isVideo ? "./input.mp4" : isAudio ? "./input.wav" : "./input.png";
+  const outFile = isVideo
+    ? `./${safeSlug}-out.mp4`
+    : isAudio
+    ? `./${safeSlug}-out.wav`
+    : `./${safeSlug}-out.png`;
   return [
     "# 1. Save this LMFlow pipeline graph",
     `cat << 'EOF' > ${safeSlug}.yaml`,

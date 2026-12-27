@@ -1,0 +1,229 @@
+{
+  "slug": "voice-changer",
+  "order": 13,
+  "featured": true,
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "name": "语音变声器录音机",
+  "nameEn": "Voice Changer Recorder",
+  "shortName": "语音变声",
+  "shortNameEn": "Voice Changer",
+  "category": "audio",
+  "runtimeBadge": "流式音频 · 懒加载 JS",
+  "runtimeBadgeEn": "Streaming Audio · Lazy JS",
+  "runtimeTone": "indigo",
+  "runtimes": [
+    "wasm"
+  ],
+  "defaultRuntime": "wasm",
+  "nodeCountLabel": "4 节点流式音频图",
+  "nodeCountLabelEn": "4-Node Streaming Audio",
+  "summary": "内置麦克风录音、实时 AudioWorklet 流式变音与 6 种音色预设（播客暖声、萝莉/花栗鼠、低沉大叔、赛博机器人、复古对讲机、大教堂回声），全链路运行在有状态 LMFlow 音频算子图，零上传导出 WAV。",
+  "summaryEn": "Record voice, stream live AudioWorklet mic audio, or drop audio files through a 4-node stateful LMFlow DSP graph (Podcast Warm, Chipmunk, Deep Narrator, Cyber Robot, Walkie-Talkie, Cathedral Echo) with A/B waveform audition and WAV export.",
+  "description": "基于 LMFlow AudioGraphSession 常驻有状态图引擎：VoiceNoiseGate → VoicePitchShift（双窗环形延迟线保时变调）→ VoiceTimbreFx（Biquad EQ/环调/梳状共振/带通）→ VoiceMasterLimiter（Schroeder 多抽头混响 + 软限幅）。既支持录音后秒级调参对比，也支持实时流式麦克风逐帧处理。",
+  "descriptionEn": "Powered by LMFlow's stateful AudioGraphSession: VoiceNoiseGate → VoicePitchShift (dual-tap Hann ring-buffer pitch shifter) → VoiceTimbreFx (biquad EQ, ring modulation, metallic comb, radio bandpass) → VoiceMasterLimiter (Schroeder multi-tap reverb + soft limiter) across continuous real-time chunks.",
+  "tags": [
+    "音频管线",
+    "实时流式",
+    "JS 语音算子",
+    "麦克风录音"
+  ],
+  "tagsEn": [
+    "Audio",
+    "Real-Time Stream",
+    "JS Voice Kernels",
+    "Mic Recorder"
+  ],
+  "defaultSample": "voice_demo",
+  "supportsMaskView": false,
+  "supportsWebcam": false,
+  "supportsLiveAudio": true,
+  "accent": "#818cf8",
+  "defaults": {
+    "preset": "robot",
+    "pitch_semitones": 0,
+    "fx_mix": 85,
+    "reverb": 20,
+    "noise_gate_db": -46,
+    "output_gain_db": 2
+  },
+  "controls": [
+    {
+      "key": "preset",
+      "type": "chips",
+      "label": "变音预设",
+      "labelEn": "Voice Preset",
+      "options": [
+        {
+          "value": "warm",
+          "label": "🎙️ 播客暖声",
+          "labelEn": "🎙️ Podcast Warm"
+        },
+        {
+          "value": "chipmunk",
+          "label": "🐿️ 萝莉 / 花栗鼠",
+          "labelEn": "🐿️ Chipmunk"
+        },
+        {
+          "value": "deep",
+          "label": "🧔 低沉大叔",
+          "labelEn": "🧔 Deep Voice"
+        },
+        {
+          "value": "robot",
+          "label": "🤖 赛博机器人",
+          "labelEn": "🤖 Cyber Robot"
+        },
+        {
+          "value": "radio",
+          "label": "📻 复古对讲机",
+          "labelEn": "📻 Walkie-Talkie"
+        },
+        {
+          "value": "cave",
+          "label": "🏛️ 大教堂回声",
+          "labelEn": "🏛️ Cathedral"
+        }
+      ]
+    },
+    {
+      "key": "pitch_semitones",
+      "type": "range",
+      "label": "音调微调",
+      "labelEn": "Pitch Shift",
+      "min": -8,
+      "max": 8,
+      "step": 0.5,
+      "unit": "st"
+    },
+    {
+      "key": "fx_mix",
+      "type": "range",
+      "label": "音色特效强度",
+      "labelEn": "Timbre Mix",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "unit": "%"
+    },
+    {
+      "key": "reverb",
+      "type": "range",
+      "label": "空间混响",
+      "labelEn": "Room Reverb",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "unit": "%"
+    },
+    {
+      "key": "noise_gate_db",
+      "type": "range",
+      "label": "VAD 降噪门限",
+      "labelEn": "Noise Gate",
+      "min": -60,
+      "max": -20,
+      "step": 2,
+      "unit": "dB"
+    },
+    {
+      "key": "output_gain_db",
+      "type": "range",
+      "label": "输出响度增益",
+      "labelEn": "Output Gain",
+      "min": -6,
+      "max": 10,
+      "step": 1,
+      "unit": "dB"
+    }
+  ],
+  "dag": {
+    "summary": "Audio PCM → VoiceNoiseGate (JS) → VoicePitchShift (JS) → VoiceTimbreFx (JS) → VoiceMasterLimiter (JS) → Out",
+    "summaryEn": "Audio PCM → VoiceNoiseGate (JS) → VoicePitchShift (JS) → VoiceTimbreFx (JS) → VoiceMasterLimiter (JS) → Out",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "音频 PCM 输入",
+        "titleEn": "Audio PCM In",
+        "kernel": "audio",
+        "x": 16,
+        "y": 54,
+        "kind": "io"
+      },
+      {
+        "id": "gate",
+        "title": "高通与降噪门限",
+        "titleEn": "VAD Noise Gate",
+        "kernel": "VoiceNoiseGate",
+        "x": 170,
+        "y": 54,
+        "kind": "js"
+      },
+      {
+        "id": "pitch",
+        "title": "保时环形变调",
+        "titleEn": "Ring Pitch Shift",
+        "kernel": "VoicePitchShift",
+        "x": 344,
+        "y": 54,
+        "kind": "js"
+      },
+      {
+        "id": "timbre",
+        "title": "音色塑形特效",
+        "titleEn": "Timbre FX",
+        "kernel": "VoiceTimbreFx",
+        "x": 518,
+        "y": 54,
+        "kind": "js"
+      },
+      {
+        "id": "master",
+        "title": "混响与母带限幅",
+        "titleEn": "Reverb & Limiter",
+        "kernel": "VoiceMasterLimiter",
+        "x": 692,
+        "y": 54,
+        "kind": "js"
+      },
+      {
+        "id": "out",
+        "title": "输出 PCM / WAV",
+        "titleEn": "Audio Out",
+        "kernel": "out",
+        "x": 864,
+        "y": 54,
+        "kind": "io"
+      }
+    ],
+    "edges": [
+      {
+        "from": "in",
+        "to": "gate",
+        "port": "audio"
+      },
+      {
+        "from": "gate",
+        "to": "pitch",
+        "port": "gated"
+      },
+      {
+        "from": "pitch",
+        "to": "timbre",
+        "port": "pitched"
+      },
+      {
+        "from": "timbre",
+        "to": "master",
+        "port": "shaped"
+      },
+      {
+        "from": "master",
+        "to": "out",
+        "port": "out"
+      }
+    ]
+  }
+}

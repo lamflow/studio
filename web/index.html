@@ -41,6 +41,7 @@
         <nav class="category-tabs" id="galleryTabs" aria-label="Pipeline category filter">
           <button class="cat-pill active" data-cat="all" type="button"><span data-i18n="catAll">全部</span> <span id="countAll">0</span></button>
           <button class="cat-pill" data-cat="image" type="button"><span data-i18n="catImage">图像管线</span> <span id="countImage">0</span></button>
+          <button class="cat-pill" data-cat="audio" type="button"><span data-i18n="catAudio">音频管线</span> <span id="countAudio">0</span></button>
           <button class="cat-pill" data-cat="video" type="button"><span data-i18n="catVideo">视频管线</span> <span id="countVideo">0</span></button>
         </nav>
 
@@ -318,6 +319,79 @@
                 </div>
                 <pre id="videoCliCode" class="cli-code"></pre>
               </div>
+            </div>
+          </div>
+
+          <!-- STREAMING AUDIO / VOICE RECORDER STAGE -->
+          <div id="audioStage" class="stage-inner hidden">
+            <div class="stage-toolbar audio-stage-toolbar">
+              <div class="sample-strip">
+                <span class="strip-label" data-i18n="audioSamplesLabel">语音样例</span>
+                <div class="sample-pills" id="audioSamplePills"></div>
+              </div>
+              <div class="stage-actions-row">
+                <button class="btn-audio-rec" id="audioRecordBtn" type="button">
+                  <span class="rec-dot"></span>
+                  <span id="audioRecordLabel" data-i18n="audioRecStart">麦克风录音</span>
+                </button>
+                <button class="btn-audio-live" id="audioLiveBtn" type="button">
+                  <span class="live-pulse-dot"></span>
+                  <span id="audioLiveLabel" data-i18n="audioLiveStart">实时流式变音</span>
+                </button>
+                <button class="btn-upload-inline" id="audioUploadBtn" type="button">
+                  <span class="upload-label-full" data-i18n="audioUploadBtn">上传音频</span>
+                  <span class="upload-label-short" data-i18n="uploadShort">上传</span>
+                </button>
+                <input id="audioFileInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.flac" hidden />
+              </div>
+            </div>
+
+            <div class="audio-workbench-card" id="audioDropzone">
+              <div class="audio-status-strip">
+                <div class="audio-status-left">
+                  <span class="audio-mode-pill" id="audioModePill" data-i18n="audioModeReady">就绪 · 4 节点有状态音频图</span>
+                  <span class="audio-source-meta mono-dim" id="audioSourceMeta">24 kHz · Mono</span>
+                </div>
+                <div class="audio-status-right">
+                  <label class="audio-monitor-toggle hidden" id="audioMonitorWrap" data-i18n-title="audioMonitorHint" title="建议佩戴耳机开启耳返，避免外放回声啸叫">
+                    <input type="checkbox" id="audioMonitorCheck" />
+                    <span data-i18n="audioMonitorLabel">🎧 实时耳返</span>
+                  </label>
+                  <span class="audio-latency-pill hidden" id="audioLatencyPill">0.0 ms / frame</span>
+                </div>
+              </div>
+
+              <div class="audio-waveform-wrap" id="audioWaveformWrap">
+                <canvas id="audioWaveformCanvas" width="760" height="236" aria-label="Dual waveform comparison"></canvas>
+                <div class="drop-overlay hidden" id="audioDropOverlay">
+                  <div class="drop-overlay-box" data-i18n="audioDropOverlayText">松开鼠标，立即通过 LMFlow 语音变声器处理音频</div>
+                </div>
+              </div>
+
+              <div class="audio-transport-bar">
+                <div class="audio-transport-left">
+                  <button class="btn-audio-play" id="audioPlayBtn" type="button">
+                    <span id="audioPlayIcon">▶</span>
+                    <span id="audioPlayLabel" data-i18n="audioPlayTransformed">播放变音</span>
+                  </button>
+                  <button class="btn-ghost btn-xs" id="audioStopBtn" type="button" data-i18n="audioStopBtn">⏹ 停止</button>
+                  <div class="segmented audio-ab-switch" id="audioTrackSwitch" role="tablist">
+                    <button class="seg-btn active" data-audio-track="transformed" type="button" data-i18n="audioTrackTransformed">变音后</button>
+                    <button class="seg-btn" data-audio-track="original" type="button" data-i18n="audioTrackOriginal">原始人声</button>
+                  </div>
+                  <button class="btn-ghost btn-xs" id="audioLoopBtn" type="button" data-i18n="audioLoopBtn">🔁 循环</button>
+                </div>
+                <div class="audio-transport-right">
+                  <span class="audio-timecode mono-dim" id="audioTimecode">00:00.0 / 00:03.2</span>
+                </div>
+              </div>
+
+              <div class="audio-telemetry-row" id="audioTelemetryRow"></div>
+            </div>
+
+            <div class="stage-footnote">
+              <span id="audioFootnoteHint" data-i18n="audioFootnoteHint">点击波形任意位置跳转试听 · 支持拖入 WAV/MP3/M4A 或开启 AudioWorklet 实时流式变音 · 全程本地计算零上传</span>
+              <span id="audioRunBadge" class="mono-dim"></span>
             </div>
           </div>
         </section>

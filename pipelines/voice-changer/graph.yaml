@@ -1,0 +1,48 @@
+# LMFlow Studio — Streaming Voice Changer Pipeline (/studio/voice-changer)
+# All 4 audio DSP kernels are stateful streaming kernels lazy-loaded from pipelines/voice-changer/kernels.mjs.
+# Runs identically for one-shot recordings (run_audio_graph) and live real-time microphone streams (AudioGraphSession).
+
+stats: full
+
+executors:
+  - { name: web, type: DelegatingExecutor }
+
+input_ports: [audio]
+output_ports: [out]
+
+nodes:
+  - name: gate
+    kernel: VoiceNoiseGate
+    executor: web
+    input_ports: [audio]
+    output_ports: [gated]
+    options:
+      noise_gate_db: {{noise_gate_db}}
+
+  - name: pitch
+    kernel: VoicePitchShift
+    executor: web
+    input_ports: [gated]
+    output_ports: [pitched]
+    options:
+      preset: "{{preset}}"
+      pitch_semitones: {{pitch_semitones}}
+
+  - name: timbre
+    kernel: VoiceTimbreFx
+    executor: web
+    input_ports: [pitched]
+    output_ports: [shaped]
+    options:
+      preset: "{{preset}}"
+      fx_mix: {{fx_mix}}
+
+  - name: master
+    kernel: VoiceMasterLimiter
+    executor: web
+    input_ports: [shaped]
+    output_ports: [out]
+    options:
+      preset: "{{preset}}"
+      reverb: {{reverb}}
+      output_gain_db: {{output_gain_db}}

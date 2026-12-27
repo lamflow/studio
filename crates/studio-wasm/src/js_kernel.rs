@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
 use std::rc::Rc;
 
-use js_sys::{Array, Function, JSON, Object, Reflect, Uint8Array};
+use js_sys::{Array, Float32Array, Function, JSON, Object, Reflect, Uint8Array};
 use lmflow::context::Context;
 use lmflow::kernel::{KernelLanguage, KernelVTable};
 use lmflow::metadata::MetadataValue;
@@ -23,7 +23,9 @@ use lmflow::status::code;
 use lmflow::Packet;
 use wasm_bindgen::prelude::*;
 
-use crate::buffer::{make_gray, make_rgba, read_gray, read_rgba};
+use crate::buffer::{
+    audio_sample_rate, make_audio_pcm, make_gray, make_rgba, read_audio_pcm, read_gray, read_rgba,
+};
 
 struct JsKernelEntry {
     factory: Function,
@@ -263,6 +265,68 @@ impl StudioJsContext {
         let mut pkt =
             make_gray(width as usize, height as usize, data).map_err(|e| js_err(e.to_string()))?;
         pkt = pkt.at(ts);
+        apply_js_metadata(&mut pkt, &meta)?;
+        self.with_ctx_mut(|c| c.emit(out_idx, pkt))?
+            .map_err(|e| js_err(e.to_string()))
+    }
+
+    /// Read an F32 PCM audio packet from input port `idx` (default 0).
+    /// Returns `{ data: Float32Array, channels, samples, sampleRate, timestamp, meta }`.
+    #[wasm_bindgen(js_name = readAudio)]
+    pub fn read_audio(&self, idx: Option<usize>) -> Result<JsValue, JsValue> {
+        let port = idx.unwrap_or(0);
+        let ctx = self.ctx()?;
+        let pkt = ctx
+            .input(port)
+            .ok_or_else(|| js_err(format!("input port {port} is empty")))?;
+        let (channels, samples, pcm) = read_audio_pcm(pkt).map_err(|e| js_err(e.to_string()))?;
+        let sample_rate = audio_sample_rate(pkt, 24000);
+
+        let obj = Object::new();
+        let arr = Float32Array::from(pcm.as_slice());
+        let meta = metadata_to_js(pkt)?;
+        Reflect::set(&obj, &JsValue::from_str("data"), &arr)?;
+        Reflect::set(
+            &obj,
+            &JsValue::from_str("channels"),
+            &JsValue::from(channels as u32),
+        )?;
+        Reflect::set(
+            &obj,
+            &JsValue::from_str("samples"),
+            &JsValue::from(samples as u32),
+        )?;
+        Reflect::set(
+            &obj,
+            &JsValue::from_str("sampleRate"),
+            &JsValue::from(sample_rate),
+        )?;
+        Reflect::set(
+            &obj,
+            &JsValue::from_str("timestamp"),
+            &JsValue::from(pkt.timestamp().0 as f64),
+        )?;
+        Reflect::set(&obj, &JsValue::from_str("meta"), &meta)?;
+        Ok(obj.into())
+    }
+
+    /// Emit an F32 PCM audio packet on `outIdx` with sample rate and optional metadata object.
+    #[wasm_bindgen(js_name = emitAudio)]
+    pub fn emit_audio(
+        &self,
+        out_idx: usize,
+        data: &[f32],
+        channels: u32,
+        samples: u32,
+        sample_rate: u32,
+        meta: JsValue,
+    ) -> Result<(), JsValue> {
+        let ts = self.ctx()?.input_ts;
+        let mut pkt = make_audio_pcm(channels as usize, samples as usize, data)
+            .map_err(|e| js_err(e.to_string()))?;
+        pkt = pkt.at(ts);
+        let sr = sample_rate.clamp(8000, 192000) as i64;
+        pkt.set_metadata("sample_rate", MetadataValue::I64(sr));
         apply_js_metadata(&mut pkt, &meta)?;
         self.with_ctx_mut(|c| c.emit(out_idx, pkt))?
             .map_err(|e| js_err(e.to_string()))
