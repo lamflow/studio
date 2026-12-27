@@ -157,6 +157,10 @@
                 <input id="fileInput" type="file" accept="image/*" hidden />
                 <input id="bgFileInput" type="file" accept="image/*" hidden />
 
+                <button class="btn-peek-inline" id="peekBeforeBtn" type="button" data-i18n-title="peekBtnTitle" title="按住查看原图 (长按空格键)">
+                  <span data-i18n="peekBtn">按住原图</span>
+                </button>
+
                 <div class="view-segmented" id="viewSegmented" role="tablist">
                   <button class="seg-btn active" data-view="compare" type="button" data-i18n="viewCompare">对比</button>
                   <button class="seg-btn" data-view="result" type="button" data-i18n="viewResult">结果</button>
@@ -234,7 +238,13 @@
 
             <div class="stage-footnote">
               <span data-i18n="sidebarFootnote">所有计算均在当前设备完成，不上传任何图片或摄像头画面。</span>
-              <span id="stageMeta" class="mono-dim"></span>
+              <div class="stage-footnote-right">
+                <span id="stageMeta" class="mono-dim"></span>
+                <button class="btn-shortcut-hint" id="shortcutsTriggerBtn" type="button" data-i18n-title="shortcutsBtnTitle" title="键盘快捷键 (?)">
+                  <span aria-hidden="true">⌨</span>
+                  <span data-i18n="shortcutsBtn">快捷键</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -316,7 +326,10 @@
         <aside class="sidebar-pane">
           <div class="sidebar-head">
             <h2 data-i18n="paramsTitle">参数调节</h2>
-            <span id="sidebarBadge" class="badge-indigo">4 节点</span>
+            <div class="sidebar-head-right">
+              <button class="btn-reset-params hidden" id="resetParamsBtn" type="button" data-i18n-title="resetParamsTitle" title="重置为默认参数 (R)" data-i18n="resetParamsBtn">重置</button>
+              <span id="sidebarBadge" class="badge-indigo">4 节点</span>
+            </div>
           </div>
           <p id="sidebarDesc" class="sidebar-desc"></p>
 
@@ -616,6 +629,29 @@
               <button class="btn-primary-sm" id="copyEmbedCliBtn" type="button" data-i18n="embedCopyCli">复制完整 CLI 脚本</button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KEYBOARD SHORTCUTS MODAL -->
+    <div id="shortcutsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutsModalTitle">
+      <div class="modal-card modal-shortcuts">
+        <div class="modal-head">
+          <h3 id="shortcutsModalTitle" data-i18n="shortcutsModalTitle">工作台键盘快捷键</h3>
+          <button class="btn-ghost btn-xs" id="closeShortcutsModalBtn" type="button">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcuts-grid">
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>Space</kbd></span><span data-i18n="shortcutHoldSpace">按住对比查看原图</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span data-i18n="shortcutViews">切换 对比 / 结果 / 蒙版视图</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>←</kbd> <kbd>→</kbd></span><span data-i18n="shortcutSplit">微调分屏对比线（Shift 精细 1%）</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>R</kbd></span><span data-i18n="shortcutReset">一键重置参数为默认值</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>E</kbd></span><span data-i18n="shortcutExport">打开导出 / 对比拼图弹窗</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>I</kbd></span><span data-i18n="shortcutInspector">展开或收起底部管线剖析面板</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>/</kbd></span><span data-i18n="shortcutSearch">聚焦首页管线搜索框</span></div>
+            <div class="shortcut-row"><span class="shortcut-keys"><kbd>Esc</kbd></span><span data-i18n="shortcutEsc">关闭弹窗或清空搜索</span></div>
+          </div>
+          <p class="shortcuts-tip" data-i18n="shortcutDblClickTip">小提示：双击对比分屏手柄可快速回到 50% 居中位置，也支持直接 Ctrl+V 粘贴剪贴板图片。</p>
         </div>
       </div>
     </div>
