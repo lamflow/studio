@@ -1479,6 +1479,7 @@ pre {
 .dag-node.kind-io .dag-node-rect { stroke: rgba(56, 189, 248, 0.55); }
 .dag-node.kind-onnx .dag-node-rect { stroke: rgba(192, 132, 252, 0.65); }
 .dag-node.kind-lmflow .dag-node-rect { stroke: rgba(52, 211, 153, 0.55); }
+.dag-node.kind-js .dag-node-rect { fill: rgba(245, 158, 11, 0.1); stroke: rgba(251, 191, 36, 0.72); }
 .dag-node.done .dag-node-rect { stroke: #34d399; }
 .dag-node.active .dag-node-rect,
 .dag-node.running .dag-node-rect { stroke: #22d3ee; stroke-width: 2; }
@@ -3045,6 +3046,7 @@ pre {
 .tl-backend-tag.backend-ai { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
 .tl-backend-tag.backend-cpu { background: rgba(99, 102, 241, 0.22); color: #a5b4fc; }
 .tl-backend-tag.backend-cache { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.tl-backend-tag.backend-js { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
 .tl-backend-tag.backend-native { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
 
 .tl-track-col {
@@ -3084,6 +3086,7 @@ pre {
 .tl-bar.backend-gpu { background: linear-gradient(90deg, #10b981, #22d3ee); }
 .tl-bar.backend-ai { background: linear-gradient(90deg, #38bdf8, #818cf8); color: #fff; }
 .tl-bar.backend-cpu { background: linear-gradient(90deg, #6366f1, #8b5cf6); color: #fff; }
+.tl-bar.backend-js { background: linear-gradient(90deg, #f59e0b, #fbbf24); color: #0b0e16; }
 .tl-bar.backend-native { background: linear-gradient(90deg, #f59e0b, #fb7185); }
 .tl-bar.backend-cache,
 .tl-bar.cached {

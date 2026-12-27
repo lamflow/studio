@@ -106,6 +106,7 @@ function normalizeBackendTag(b, cached) {
   const v = String(b || "cpu").toLowerCase();
   if (v === "webgpu" || v === "gpu") return "gpu";
   if (v === "ai" || v === "onnx") return "ai";
+  if (v === "js") return "js";
   if (v === "native") return "native";
   return "cpu";
 }
@@ -186,6 +187,7 @@ export function buildChromeTraceFromLocal(spans, lang = "en") {
 function backendBadgeText(backend) {
   if (backend === "gpu") return "GPU";
   if (backend === "ai") return "AI";
+  if (backend === "js") return "JS";
   if (backend === "cache") return "CACHE";
   if (backend === "native") return "CLI";
   return "CPU";

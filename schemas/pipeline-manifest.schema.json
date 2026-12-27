@@ -302,7 +302,8 @@
                   "lmflow",
                   "onnx",
                   "route",
-                  "kernel"
+                  "kernel",
+                  "js"
                 ]
               }
             }

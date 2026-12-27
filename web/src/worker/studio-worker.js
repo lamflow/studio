@@ -8,6 +8,7 @@
 
 import initWasm, {
   init_studio,
+  register_js_kernel,
   run_rgba_graph,
   run_feedback_graph,
   FeedbackGraphSession,
@@ -17,6 +18,7 @@ import initWasm, {
   run_dual_rgba_graph,
 } from "../wasm-pkg/lmflow_studio_wasm.js";
 import wasmUrl from "../wasm-pkg/lmflow_studio_wasm_bg.wasm?url";
+import { PIPELINE_KERNEL_LOADERS } from "virtual:studio-kernel-loaders";
 import { AI_MODELS, computeModelInputDims, getModelEffectiveBackend } from "../models.js";
 import { WebGpuStudioEngine } from "./webgpu-kernels.js";
 
@@ -34,8 +36,54 @@ const sessionLoading = new Map();
 const matteCache = new Map();
 const depthCache = new Map();
 const srCache = new Map();
+const loadedPipelineKernelPromises = new Map();
+const registeredJsKernels = new Set();
 let feedbackSession = null;
 let feedbackSessionKey = "";
+
+function normalizeJsKernelFactory(spec, name) {
+  if (typeof spec === "function") {
+    if (spec.prototype && typeof spec.prototype.process === "function") {
+      return () => new spec();
+    }
+    return () => ({ process: spec });
+  }
+  if (spec && typeof spec === "object") {
+    if (typeof spec.create === "function") {
+      return () => spec.create();
+    }
+    if (typeof spec.process === "function") {
+      return () => spec;
+    }
+  }
+  throw new Error(`Invalid custom JS kernel export "${name}"`);
+}
+
+async function ensurePipelineKernels(slug) {
+  if (!slug || !PIPELINE_KERNEL_LOADERS[slug]) return [];
+  if (!loadedPipelineKernelPromises.has(slug)) {
+    loadedPipelineKernelPromises.set(
+      slug,
+      (async () => {
+        await ensureWasm();
+        const mod = await PIPELINE_KERNEL_LOADERS[slug]();
+        const exported = mod.kernels ?? mod.default ?? {};
+        const names = [];
+        for (const [kname, spec] of Object.entries(exported)) {
+          const factory = normalizeJsKernelFactory(spec, kname);
+          register_js_kernel(kname, factory);
+          registeredJsKernels.add(kname);
+          names.push(kname);
+        }
+        return names;
+      })().catch((err) => {
+        loadedPipelineKernelPromises.delete(slug);
+        throw err;
+      })
+    );
+  }
+  return loadedPipelineKernelPromises.get(slug);
+}
 
 function closeFeedbackSession() {
   if (feedbackSession) {
@@ -627,6 +675,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_rgba") {
       const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
       const rgba = new Uint8Array(msg.rgbaBuffer);
       const tryGpuCartoon = msg.slug === "cartoon" && (await canUseWebGpu());
 
@@ -699,13 +748,16 @@ self.onmessage = async (event) => {
         msg.slug === "cartoon"
           ? buildCartoonTimeline(timings, "cpu")
           : buildLinearTimeline(
-              (executedStats.length ? executedStats : stats).map((s) => ({
-                id: s.nodeName,
-                label: s.nodeName,
-                kernel: s.nodeName,
-                durationMs: Number((Number(s.totalProcessUs || 0) / 1000).toFixed(2)),
-                backend: "cpu",
-              }))
+              (executedStats.length ? executedStats : stats).map((s) => {
+                const kname = s.kernelName || s.nodeName;
+                return {
+                  id: s.nodeName,
+                  label: s.nodeName,
+                  kernel: kname,
+                  durationMs: Number((Number(s.totalProcessUs || 0) / 1000).toFixed(2)),
+                  backend: registeredJsKernels.has(kname) ? "js" : "cpu",
+                };
+              })
             );
 
       self.postMessage(
@@ -737,6 +789,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_feedback") {
       const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
       const rgba = new Uint8Array(msg.rgbaBuffer);
       const iterations = Math.max(1, Math.min(20, Number(msg.iterations || 6)));
 
@@ -826,6 +879,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_custom_yaml") {
       const meta = await ensureWasm();
+      await ensurePipelineKernels(msg.slug);
       const rgba = new Uint8Array(msg.rgbaBuffer);
       const yaml = String(msg.yaml || "");
       const hasBackEdges = /(^|\n)\s*back_edges\s*:/m.test(yaml);
@@ -860,13 +914,16 @@ self.onmessage = async (event) => {
         .map((s) => s.nodeName);
       const executedStats = stats.filter((s) => Number(s.processed || 0) > 0);
       const timeline = buildLinearTimeline(
-        (executedStats.length ? executedStats : stats).map((s) => ({
-          id: s.nodeName,
-          label: s.nodeName,
-          kernel: s.nodeName,
-          durationMs: Number((Number(s.totalProcessUs || 0) / 1000).toFixed(2)),
-          backend: "cpu",
-        }))
+        (executedStats.length ? executedStats : stats).map((s) => {
+          const kname = s.kernelName || s.nodeName;
+          return {
+            id: s.nodeName,
+            label: s.nodeName,
+            kernel: kname,
+            durationMs: Number((Number(s.totalProcessUs || 0) / 1000).toFixed(2)),
+            backend: registeredJsKernels.has(kname) ? "js" : "cpu",
+          };
+        })
       );
 
       self.postMessage(

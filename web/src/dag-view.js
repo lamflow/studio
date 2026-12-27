@@ -100,6 +100,8 @@ export function renderDagSvg(container, dag, state = {}) {
         ? "AI"
         : n.kind === "route"
         ? "ROUTE"
+        : n.kind === "js"
+        ? "JS"
         : "";
       return (
         '<g class="' + cls + '" transform="translate(' + n.x + "," + n.y + ')">' +

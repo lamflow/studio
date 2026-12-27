@@ -647,6 +647,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
   const res = await callWorker(
     {
       type: "run_custom_yaml",
+      slug: opts.slug || null,
       yaml,
       iterations: Number(opts.iterations ?? 5),
       rgbaBuffer: rgbaCopy.buffer,

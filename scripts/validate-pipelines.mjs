@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * LMFlow Studio Pipeline Validator
- * Checks every pipelines/<slug>/{manifest.json, graph.yaml} against the Studio schema,
- * DAG referential integrity, YAML placeholder bindings, and known browser kernels.
+ * Checks every pipelines/<slug>/{manifest.json, graph.yaml, [kernels.mjs]} against the
+ * Studio schema, DAG referential integrity, YAML placeholder bindings, custom JS kernels,
+ * and known browser kernels.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -58,14 +59,32 @@ const VALID_CATEGORIES = new Set(["image", "video"]);
 const VALID_RUNTIMES = new Set(["wasm", "backend"]);
 const VALID_TONES = new Set(["indigo", "sky", "cyan", "emerald", "amber"]);
 const VALID_CONTROL_TYPES = new Set(["range", "chips", "swatches", "toggle", "model", "bg_image"]);
-const VALID_NODE_KINDS = new Set(["io", "lmflow", "onnx", "route", "kernel"]);
+const VALID_NODE_KINDS = new Set(["io", "lmflow", "onnx", "route", "kernel", "js"]);
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GITHUB_HANDLE_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
+const KERNEL_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
+
+const FORBIDDEN_KERNEL_PATTERNS = [
+  { re: /\beval\s*\(/, label: "eval()" },
+  { re: /\bnew\s+Function\s*\(/, label: "new Function()" },
+  { re: /\bimportScripts\s*\(/, label: "importScripts()" },
+  { re: /\b(fetch|XMLHttpRequest|WebSocket|EventSource)\b/, label: "network API" },
+  { re: /\b(window|document|localStorage|sessionStorage|indexedDB)\b/, label: "DOM/storage API" },
+];
 
 const errors = [];
 const warnings = [];
 const fail = (slug, msg) => errors.push("[" + slug + "] " + msg);
 const warn = (slug, msg) => warnings.push("[" + slug + "] " + msg);
+
+function isValidKernelSpec(spec) {
+  if (typeof spec === "function") return true;
+  if (spec && typeof spec === "object") {
+    if (typeof spec.process === "function") return true;
+    if (typeof spec.create === "function") return true;
+  }
+  return false;
+}
 
 if (!fs.existsSync(pipelinesDir)) {
   console.error("Missing pipelines/ directory:", pipelinesDir);
@@ -84,12 +103,14 @@ if (entries.length === 0) {
 
 const seenSlugs = new Set();
 const seenOrders = new Map();
+const globalCustomKernels = new Map();
 
 for (const dir of entries) {
   const slugDir = dir.name;
   const base = path.join(pipelinesDir, slugDir);
   const manifestPath = path.join(base, "manifest.json");
   const yamlPath = path.join(base, "graph.yaml");
+  const kernelsPath = path.join(base, "kernels.mjs");
 
   if (!SLUG_RE.test(slugDir)) {
     fail(slugDir, "Directory name must be lowercase kebab-case.");
@@ -212,6 +233,53 @@ for (const dir of entries) {
     }
   }
 
+  // Optional per-pipeline lazy JS custom kernels (pipelines/<slug>/kernels.mjs)
+  const localCustomKernels = new Set();
+  if (fs.existsSync(kernelsPath)) {
+    const src = fs.readFileSync(kernelsPath, "utf8");
+    for (const rule of FORBIDDEN_KERNEL_PATTERNS) {
+      if (rule.re.test(src)) {
+        fail(slugDir, "kernels.mjs uses forbidden pattern (" + rule.label + "); kernels must be pure compute.");
+      }
+    }
+    try {
+      const mod = await import(pathToFileURL(kernelsPath).href);
+      const exported = mod.kernels ?? mod.default;
+      if (!exported || typeof exported !== "object" || Array.isArray(exported)) {
+        fail(slugDir, "kernels.mjs must export `export const kernels = { ... }` (or default object).");
+      } else {
+        const names = Object.keys(exported);
+        if (names.length === 0) {
+          fail(slugDir, "kernels.mjs exports an empty kernels object.");
+        }
+        for (const kname of names) {
+          if (!KERNEL_NAME_RE.test(kname)) {
+            fail(slugDir, "Invalid custom JS kernel name in kernels.mjs: " + kname);
+          }
+          if (KNOWN_BROWSER_KERNELS.has(kname)) {
+            fail(slugDir, "Custom JS kernel " + kname + " shadows a built-in Rust kernel.");
+          }
+          if (globalCustomKernels.has(kname)) {
+            fail(
+              slugDir,
+              "Custom JS kernel " + kname + " conflicts with pipelines/" + globalCustomKernels.get(kname) + "/kernels.mjs."
+            );
+          }
+          if (!isValidKernelSpec(exported[kname])) {
+            fail(
+              slugDir,
+              "Custom JS kernel " + kname + " must be a function, class with process(ctx), { process(ctx) }, or { create() }."
+            );
+          }
+          localCustomKernels.add(kname);
+          globalCustomKernels.set(kname, slugDir);
+        }
+      }
+    } catch (err) {
+      fail(slugDir, "Failed to import kernels.mjs: " + err.message);
+    }
+  }
+
   const yamlText = fs.readFileSync(yamlPath, "utf8");
   if (yamlText.trim().length < 20) fail(slugDir, "graph.yaml appears empty.");
   if (!/^executors:/m.test(yamlText)) fail(slugDir, "graph.yaml must declare executors:");
@@ -228,16 +296,32 @@ for (const dir of entries) {
   }
 
   if (manifest.defaultRuntime === "wasm") {
+    if (/^name\s*:/m.test(yamlText)) {
+      fail(slugDir, "graph.yaml must not declare top-level name: (not a valid LMFlow GraphConfig field).");
+    }
     for (const m of yamlText.matchAll(/^\s*kernel:\s*([A-Za-z0-9_]+)\s*$/gm)) {
       const kname = m[1];
-      if (!KNOWN_BROWSER_KERNELS.has(kname)) {
-        fail(slugDir, "Unknown browser kernel " + kname + " in graph.yaml.");
+      if (!KNOWN_BROWSER_KERNELS.has(kname) && !localCustomKernels.has(kname)) {
+        fail(
+          slugDir,
+          "Unknown browser kernel " +
+            kname +
+            " in graph.yaml (not a built-in Rust kernel and not exported by pipelines/" +
+            slugDir +
+            "/kernels.mjs)."
+        );
       }
     }
   }
 }
 
-console.log("[validate-pipelines] Checked " + entries.length + " pipelines in pipelines/");
+console.log(
+  "[validate-pipelines] Checked " +
+    entries.length +
+    " pipelines in pipelines/ (" +
+    globalCustomKernels.size +
+    " custom JS kernel(s))"
+);
 for (const w of warnings) console.warn("  WARN ", w);
 if (errors.length > 0) {
   for (const e of errors) console.error("  ERROR", e);

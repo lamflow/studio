@@ -1,6 +1,6 @@
 # Contributing a Pipeline to LMFlow Studio
 
-Welcome! LMFlow Studio is designed so anyone can contribute a new shareable dataflow pipeline in **under 3 minutes** with just two declarative files under `pipelines/<slug>/`.
+Welcome! LMFlow Studio is designed so anyone can contribute a new shareable dataflow pipeline in **under 3 minutes** under `pipelines/<slug>/`.
 
 Once merged, GitHub Actions automatically builds and publishes your pipeline as a first-class route at:
 
@@ -10,39 +10,76 @@ https://lmflow-ai.github.io/studio/<your-slug>
 
 ---
 
+## Choose How Your Pipeline Runs Kernels (3 Tiers)
+
+| Tier | When to Use | Files in `pipelines/<slug>/` | Bundle / Build Impact |
+| --- | --- | --- | --- |
+| **1. Pure YAML Composition** | Composing the 25 built-in Rust WASM / WebGPU / ONNX kernels | `manifest.json`, `graph.yaml` | 0 extra bytes, no Rust needed |
+| **2. Per-Pipeline Lazy JS Kernel** *(Recommended for custom filters)* | Writing your own pixel/dataflow kernel in pure JS/TS | `manifest.json`, `graph.yaml`, **`kernels.mjs`** | Auto code-split by Vite — **0 KB** loaded on other pages; runs natively inside `lmflow::Graph`! |
+| **3. Core Rust Kernel / Native Plugin** | Heavy multi-pipeline compute or native C++/FFmpeg/CUDA video ops | Rust kernel in `crates/studio-wasm/src/` (shared) or local `lmflow studio` plugin (external) | Shared WASM binary or zero-footprint native CLI |
+
+---
+
 ## Quick Start (3 Steps)
 
 ### 1. Scaffold a new pipeline
 
 ```bash
-# Image pipeline (runs 100% locally in browser WASM / WebGPU)
+# Option A: Pure YAML image pipeline (composes built-in Rust kernels)
 npm run new:ppl -- cyberpunk-ink --author "Your Name" --github your-handle
 
-# Or a native video pipeline (runs via `lmflow studio` CLI)
+# Option B: Hybrid image pipeline with your own lazy-loaded JS kernel (kernels.mjs)
+npm run new:ppl -- my-effect --with-js-kernel --author "Your Name" --github your-handle
+
+# Option C: Native video pipeline (runs via local `lmflow studio` CLI)
 npm run new:ppl -- video-lut --category video --author "Your Name" --github your-handle
 ```
 
 This creates:
 - `pipelines/<slug>/manifest.json` — Bilingual title/description, author attribution, UI controls, defaults, and DAG layout
 - `pipelines/<slug>/graph.yaml` — Real LMFlow Graph YAML with `{{param}}` bindings
+- `pipelines/<slug>/kernels.mjs` *(when `--with-js-kernel` is passed)* — Custom JS kernels lazy-loaded only when `/studio/<slug>` runs
 
-### 2. Compose your LMFlow Graph YAML
+### 2. Write your `graph.yaml` (and optional `kernels.mjs`)
 
-You can iterate interactively right inside the live Studio **YAML Playground** (bottom inspector -> **YAML** tab -> **Edit YAML** -> `Ctrl+Enter`), then paste the working graph into `pipelines/<slug>/graph.yaml`.
-
-Available built-in browser kernels in `crates/studio-wasm`:
+#### Built-in Rust WASM kernels in `crates/studio-wasm`
 - **Pixelate & Retro**: `StudioDownsample`, `StudioPaletteQuantize`, `StudioNearestUpscale`
 - **Cartoonize & Stylize**: `StudioEdgeSmooth`, `StudioCelPosterize`, `StudioRgbaToGray`, `StudioEdgeInk`, `StudioCartoonMerge`
 - **Color, Route & Feedback**: `StudioImageAnalyze`, `StudioLowLightBoost`, `StudioAutoTone`, `StudioFilmGrade`, `StudioRouteJoin`, `StudioFeedbackEcho`
 - **Enhancement**: `StudioDetailEnhance`
 - **Matting / Depth / SR**: `StudioGuidedRefine`, `StudioMatteCompose`, `StudioBgImageCompose`, `StudioSilhouetteCompose`, `StudioDepthBokeh`
 
-Need a brand-new Rust `lmflow::Kernel`? Add it under `crates/studio-wasm/src/`, register it in `crates/studio-wasm/src/lib.rs`, add a unit test, and add its name to `KNOWN_BROWSER_KERNELS` in `scripts/validate-pipelines.mjs`.
+#### Writing a custom JS kernel in `pipelines/<slug>/kernels.mjs`
+
+See `pipelines/risograph-duotone/kernels.mjs` for a complete real-world hybrid example (`StudioEdgeSmooth` in Rust -> `RisographDuotone` in JS).
+
+```js
+export const kernels = {
+  // Export a plain function (stateless), an ES6 class with process(ctx) (stateful),
+  // { initialize?(ctx), process(ctx), shutdown?(ctx) }, or { create() { ... } }.
+  MyCustomFilter(ctx) {
+    const { data, width, height, meta } = ctx.readRgba(0);
+    const amount = ctx.optionNumber("amount", 0.5);
+    const out = new Uint8Array(data.length);
+    // ... pure pixel compute (no DOM / fetch / eval) ...
+    ctx.emitRgba(0, out, width, height, { kernel_runtime: "js" });
+  },
+};
+```
+
+`StudioJsContext` methods available inside callbacks:
+- `ctx.readRgba(portIdx = 0)` / `ctx.readGray(portIdx = 0)` -> `{ data: Uint8Array, width, height, timestamp, meta }`
+- `ctx.emitRgba(outIdx, data, width, height, meta?)` / `ctx.emitGray(outIdx, data, width, height, meta?)`
+- `ctx.forward(inIdx, outIdx)`
+- `ctx.options()` / `ctx.optionNumber(key, def)` / `ctx.optionString(key, def)` / `ctx.optionBool(key, def)` / `ctx.hasOption(key)`
+- `ctx.nodeName()`, `ctx.kernelName()`, `ctx.numInputs()`, `ctx.numOutputs()`, `ctx.timestamp()`, `ctx.setError(msg)`
+
+> **Sandbox rule**: `kernels.mjs` runs inside the Studio Web Worker as pure compute. `npm run validate:ppls` rejects DOM, network, storage, or dynamic-eval APIs and verifies no kernel name shadows a built-in Rust kernel or another pipeline's JS kernel.
 
 ### 3. Validate and preview locally
 
 ```bash
-# Validate manifest schema, DAG references, placeholders, and kernel names
+# Validate manifest schema, DAG references, placeholders, kernels.mjs exports & safety
 npm run validate:ppls
 
 # Start Vite dev server and test at http://localhost:5173/<your-slug>
@@ -57,7 +94,7 @@ cargo test && npm run build:full
 ## Pull Request Checklist
 
 Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
-- [ ] `npm run validate:ppls` passes with zero errors (against `schemas/pipeline-manifest.schema.json`)
+- [ ] `npm run validate:ppls` passes with zero errors (against `schemas/pipeline-manifest.schema.json`, including `kernels.mjs` import & safety checks)
 - [ ] Bilingual metadata provided (`name` + `nameEn`, `summary` + `summaryEn`, control `label` + `labelEn`)
 - [ ] `author: { name, github }` set so attribution displays on the Gallery card
 - [ ] `cargo test` passes and `npm run build` cleanly emits `dist/<slug>/index.html`
@@ -70,11 +107,18 @@ Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
 
 1. **脚手架一键生成**：
    ```bash
+   # 纯 YAML 编排内置 Rust 算子
    npm run new:ppl -- my-filter --author "你的名字" --github your-github-id
+
+   # 或者自带按需懒加载的自定义 JS 算子（生成 pipelines/<slug>/kernels.mjs）
+   npm run new:ppl -- my-effect --with-js-kernel --author "你的名字" --github your-github-id
    ```
-2. **编排 `graph.yaml` 与控件**：可直接在网页底部 **YAML 演练场** 里实时编辑调试，确认效果后写入 `pipelines/<slug>/graph.yaml` 和 `manifest.json`（填写中英双语标签与作者署名）。
+2. **编写 `graph.yaml` 与可选的 `kernels.mjs`**：
+   - 支持直接复用 25 个内置 Rust WASM 算子，或在同一张图里与你的自定义 JS 算子原生混跑（参考 `pipelines/risograph-duotone/`）。
+   - `kernels.mjs` 会由 Vite 自动独立拆包，仅访问 `/studio/<slug>` 时在 Web Worker 内按需懒加载并注册进真实 `lmflow::Graph` 调度引擎，对其他页面零体积影响。
+   - 也可直接在网页底部 **YAML 演练场** 里实时编辑调试。
 3. **本地校验并提 PR**：
    ```bash
    npm run validate:ppls && npm run build
    ```
-   PR 提交后 GitHub Actions 会自动运行 Schema 校验、DAG 引用检查、占位符绑定校验、Rust 单元测试与静态路由构建，合入 `main` 后即自动发布上线！
+   PR 提交后 GitHub Actions 会自动运行 Schema 校验、DAG 引用检查、占位符绑定校验、`kernels.mjs` 导出与安全规则检查、Rust 单元测试与静态路由构建，合入 `main` 后即自动发布上线！

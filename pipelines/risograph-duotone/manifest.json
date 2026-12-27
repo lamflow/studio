@@ -1,0 +1,181 @@
+{
+  "slug": "risograph-duotone",
+  "order": 11,
+  "featured": true,
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "name": "双色网点印刷",
+  "nameEn": "Risograph Duotone",
+  "shortName": "网点双色",
+  "shortNameEn": "Risograph",
+  "category": "image",
+  "runtimeBadge": "Rust + JS 混编",
+  "runtimeBadgeEn": "Rust + JS Hybrid",
+  "runtimeTone": "amber",
+  "runtimes": [
+    "wasm",
+    "backend"
+  ],
+  "defaultRuntime": "wasm",
+  "nodeCountLabel": "2 节点混编管线",
+  "nodeCountLabelEn": "2-Node Hybrid Graph",
+  "summary": "Rust 保边平滑 + 按需懒加载 JS 自定义算子（pipelines/risograph-duotone/kernels.mjs），实时生成复古 Risograph 双色网点印刷海报。",
+  "summaryEn": "Hybrid Rust bilateral smoothing + lazy-loaded per-pipeline JS kernel (kernels.mjs) rendering authentic two-ink Risograph halftone prints.",
+  "description": "示例展示社区自定义 JS 算子如何与内置 Rust WASM 算子在同一个 LMFlow 算子图中零缝混跑：仅访问本页时按需加载 3 KB 的 kernels.mjs，实时支持摄像头、错版移位与纸张颗粒。",
+  "descriptionEn": "Reference template showing a community JS kernel running natively inside lmflow::Graph alongside a built-in Rust WASM kernel — code-split and lazy-loaded only on this route.",
+  "tags": [
+    "JS 自定义算子",
+    "双色印刷",
+    "实时摄像头"
+  ],
+  "tagsEn": [
+    "Custom JS Kernel",
+    "Risograph",
+    "Webcam Ready"
+  ],
+  "defaultSample": "portrait",
+  "supportsMaskView": false,
+  "supportsWebcam": true,
+  "accent": "#f59e0b",
+  "thumbnail": {
+    "kind": "risograph",
+    "accentA": "#f43f5e",
+    "accentB": "#2563eb"
+  },
+  "defaults": {
+    "ink_pair": "cobalt_rose",
+    "dot_size": 6,
+    "contrast": 1.25,
+    "ink_shift": 3,
+    "grain": 0.14
+  },
+  "controls": [
+    {
+      "key": "ink_pair",
+      "type": "chips",
+      "label": "双色油墨配方",
+      "labelEn": "Ink Palette",
+      "options": [
+        {
+          "value": "cobalt_rose",
+          "label": "钴蓝 × 荧光粉",
+          "labelEn": "Cobalt × Fluo Pink"
+        },
+        {
+          "value": "indigo_vermilion",
+          "label": "靛青 × 朱砂红",
+          "labelEn": "Indigo × Vermilion"
+        },
+        {
+          "value": "forest_amber",
+          "label": "松绿 × 琥珀黄",
+          "labelEn": "Pine × Amber"
+        },
+        {
+          "value": "noir_mint",
+          "label": "炭黑 × 薄荷青",
+          "labelEn": "Noir × Mint"
+        }
+      ]
+    },
+    {
+      "key": "dot_size",
+      "type": "range",
+      "label": "网点颗粒大小",
+      "labelEn": "Halftone Dot Size",
+      "min": 3,
+      "max": 14,
+      "step": 1,
+      "unit": "px"
+    },
+    {
+      "key": "contrast",
+      "type": "range",
+      "label": "印刷反差",
+      "labelEn": "Print Contrast",
+      "min": 0.8,
+      "max": 2,
+      "step": 0.05
+    },
+    {
+      "key": "ink_shift",
+      "type": "range",
+      "label": "双色套印错位",
+      "labelEn": "Ink Misregistration",
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "unit": "px"
+    },
+    {
+      "key": "grain",
+      "type": "range",
+      "label": "纸张颗粒质感",
+      "labelEn": "Paper Grain",
+      "min": 0,
+      "max": 0.35,
+      "step": 0.02
+    }
+  ],
+  "dag": {
+    "summary": "Image In → StudioEdgeSmooth (Rust) → RisographDuotone (JS) → Out",
+    "summaryEn": "Image In → StudioEdgeSmooth (Rust) → RisographDuotone (JS) → Out",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "输入图像",
+        "titleEn": "Image In",
+        "kernel": "rgba",
+        "x": 16,
+        "y": 42,
+        "kind": "io"
+      },
+      {
+        "id": "smooth",
+        "title": "保边平滑",
+        "titleEn": "Edge Smooth",
+        "kernel": "StudioEdgeSmooth",
+        "x": 204,
+        "y": 42,
+        "kind": "lmflow"
+      },
+      {
+        "id": "risograph",
+        "title": "双色网点",
+        "titleEn": "Riso Duotone",
+        "kernel": "RisographDuotone",
+        "x": 392,
+        "y": 42,
+        "kind": "js"
+      },
+      {
+        "id": "out",
+        "title": "输出海报",
+        "titleEn": "Print Out",
+        "kernel": "out",
+        "x": 580,
+        "y": 42,
+        "kind": "io"
+      }
+    ],
+    "edges": [
+      {
+        "from": "in",
+        "to": "smooth",
+        "port": "rgba"
+      },
+      {
+        "from": "smooth",
+        "to": "risograph",
+        "port": "smoothed"
+      },
+      {
+        "from": "risograph",
+        "to": "out",
+        "port": "out"
+      }
+    ]
+  }
+}

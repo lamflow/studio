@@ -2256,6 +2256,7 @@ async function runCustomYamlPlayground(yamlOverride = null) {
         if (evt.stage) $("progressText").textContent = evt.stage;
       },
       {
+        slug: state.ppl?.slug || null,
         lang: getLang(),
         reuseResultCanvas: state.resultCanvas,
       }

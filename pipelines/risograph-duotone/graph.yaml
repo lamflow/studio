@@ -1,0 +1,31 @@
+# LMFlow Studio — Risograph Duotone Hybrid Graph (/studio/risograph-duotone)
+# Demonstrates a compiled Rust WASM kernel (StudioEdgeSmooth) chained directly into
+# a lazy-loaded per-pipeline JS custom kernel (RisographDuotone in kernels.mjs).
+stats: full
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [rgba]
+output_ports: [out]
+
+nodes:
+  - name: smooth
+    kernel: StudioEdgeSmooth
+    executor: web
+    input_ports: [rgba]
+    output_ports: [smoothed]
+    options:
+      radius: 3
+      sigma_color: 24
+      passes: 1
+
+  - name: risograph
+    kernel: RisographDuotone
+    executor: web
+    input_ports: [smoothed]
+    output_ports: [out]
+    options:
+      ink_pair: {{ink_pair}}
+      dot_size: {{dot_size}}
+      contrast: {{contrast}}
+      ink_shift: {{ink_shift}}
+      grain: {{grain}}

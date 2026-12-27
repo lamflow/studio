@@ -7,9 +7,12 @@ mod buffer;
 mod cartoon;
 mod depth;
 mod enhance;
+mod js_kernel;
 mod matting;
 mod pixelate;
 mod superres;
+
+pub use js_kernel::{list_js_kernels, list_registered_kernels, register_js_kernel, StudioJsContext};
 
 use std::collections::HashMap;
 use std::sync::Once;
