@@ -54,7 +54,17 @@ import {
   cancelRemoteJob,
   watchRemoteJob,
   buildRemoteOutputUrl,
+  fetchRemoteJobs,
   fetchRemoteJobTrace,
+  fetchRemoteJobDiagDot,
+  fetchRemoteJobMetrics,
+  fetchRemoteJobYaml,
+  checkRemoteConfig,
+  hasRemoteFeature,
+  formatKernelContractSummary,
+  buildNativeKernelSnippet,
+  checkPipelineRuntimeReadiness,
+  extractNodeTimingsFromTrace,
 } from "./remote-engine.js";
 
 const $ = (id) => document.getElementById(id);
@@ -93,6 +103,7 @@ const state = {
   customYamlText: "",
   customYamlDag: null,
   yamlError: "",
+  yamlCheckResult: null,
   embedMode: false,
   embedNoControls: false,
   embedTab: "iframe",
@@ -131,7 +142,23 @@ const state = {
   videoJobRunning: false,
   videoJobWatcher: null,
   videoJobLogs: [],
+  lastRemoteJobId: null,
+  lastRemoteDiagDot: null,
+  lastRemoteMetrics: null,
+  lastRemoteYaml: null,
+  remoteJobs: [],
 };
+
+function downloadTextArtifact(filename, text, mime = "text/plain;charset=utf-8") {
+  const blob = new Blob([String(text ?? "")], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(t("toastArtifactSaved", { name: filename }));
+}
 
 let toastTimer = null;
 function showToast(msg) {
@@ -263,13 +290,18 @@ function renderRemoteEngineSection() {
     infoBox.classList.remove("hidden");
 
     const caps = remote.capabilities || {};
+    const neg = remote.negotiation || {};
     const metaRow = $("rtRemoteMetaRow");
     metaRow.innerHTML = "";
     const metas = [
       `lmflow v${caps.version || "?"}`,
+      t("remoteProtoPill", { ver: neg.protocolSemver || "1.0.0" }),
+      ...(neg.coreAbiVersion != null
+        ? [t("remoteAbiPill", { core: neg.coreAbiVersion, plugin: neg.pluginAbiVersion ?? "?" })]
+        : []),
       `${caps.os || ""}/${caps.arch || ""}`,
-      t("nativeKernelsMeta", { count: remote.kernels.length }),
       caps.tools?.ffmpeg ? t("ffmpegReady") : t("ffmpegMissing"),
+      neg.sandbox?.allow_host_paths ? t("remoteSandboxHost") : t("remoteSandboxStrict"),
     ];
     for (const m of metas) {
       const span = document.createElement("span");
@@ -277,14 +309,78 @@ function renderRemoteEngineSection() {
       span.textContent = m;
       metaRow.appendChild(span);
     }
+
+    // Installed native plugins compatibility summary (v1.1+)
+    const pluginsWrap = $("rtRemotePluginsWrap");
+    const pluginList = $("rtRemotePluginList");
+    const pluginCountEl = $("rtRemotePluginCount");
+    const plugins = remote.plugins || [];
+    if (pluginsWrap && pluginList) {
+      pluginsWrap.classList.remove("hidden");
+      if (pluginCountEl) pluginCountEl.textContent = String(plugins.length);
+      pluginList.innerHTML = "";
+      if (plugins.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "mono-dim";
+        empty.textContent = t("modalNoPlugins");
+        pluginList.appendChild(empty);
+      } else {
+        for (const p of plugins) {
+          const row = document.createElement("div");
+          row.className = "remote-plugin-row";
+          const meta = document.createElement("div");
+          meta.className = "remote-plugin-meta";
+          const title = document.createElement("strong");
+          title.textContent = `${p.name} v${p.version || "?"}`;
+          const sub = document.createElement("small");
+          const kNames = Array.isArray(p.kernels) && p.kernels.length ? p.kernels.join(", ") : p.kind || "";
+          sub.textContent = p.compatibility_error ? `${kNames} · ${p.compatibility_error}` : kNames;
+          meta.appendChild(title);
+          meta.appendChild(sub);
+
+          const badge = document.createElement("span");
+          if (p.present === false) {
+            badge.className = "readiness-pill warn";
+            badge.textContent = t("modalPluginMissing");
+          } else if (p.compatible === false) {
+            badge.className = "readiness-pill err";
+            badge.textContent = t("modalPluginIncompat");
+            if (p.compatibility_error) badge.title = p.compatibility_error;
+          } else {
+            badge.className = "readiness-pill ok";
+            badge.textContent = t("modalPluginCompat");
+          }
+          row.appendChild(meta);
+          row.appendChild(badge);
+          pluginList.appendChild(row);
+        }
+      }
+    }
+
+    // Native kernels with static port contract inspection tooltips
+    if ($("rtRemoteKernelCount")) {
+      $("rtRemoteKernelCount").textContent = t("modalKernelUnit", { count: remote.kernels.length });
+    }
     const kWrap = $("rtRemoteKernelChips");
     kWrap.innerHTML = "";
     for (const k of remote.kernels) {
       const span = document.createElement("span");
-      span.className = "kernel-chip";
-      span.textContent = typeof k === "string" ? k : `${k.name} (${k.language})`;
+      const contractSummary = formatKernelContractSummary(k);
+      span.className = "kernel-chip" + (contractSummary ? " has-contract" : "");
+      const label = typeof k === "string" ? k : `${k.name} (${k.language})`;
+      span.textContent = label;
+      if (contractSummary) {
+        span.title = `${label} · ${contractSummary}`;
+        const tag = document.createElement("em");
+        tag.className = "kernel-contract-tag";
+        tag.textContent = contractSummary;
+        span.appendChild(tag);
+      }
       kWrap.appendChild(span);
     }
+
+    // Recent native jobs panel
+    renderRemoteJobsList();
   } else if (remote.status === "connecting") {
     pill.textContent = t("modalStatusConnecting");
     pill.className = "cache-pill remote";
@@ -304,6 +400,149 @@ function renderRemoteEngineSection() {
     feedback.className = "remote-feedback" + (remote.error ? " err" : "");
     infoBox.classList.add("hidden");
   }
+}
+
+function renderRemoteJobsList() {
+  const wrap = $("rtRemoteJobsWrap");
+  const list = $("rtRemoteJobList");
+  const remote = getRemoteEngineState();
+  if (!wrap || !list) return;
+  if (remote.status !== "connected") {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  list.innerHTML = "";
+  const jobs = state.remoteJobs || [];
+  if (jobs.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "mono-dim";
+    empty.textContent = t("modalNoJobs");
+    list.appendChild(empty);
+    return;
+  }
+  for (const job of jobs.slice(0, 8)) {
+    const row = document.createElement("div");
+    row.className = "remote-job-row";
+    const meta = document.createElement("div");
+    meta.className = "remote-job-meta";
+    const title = document.createElement("strong");
+    title.textContent = `${job.pipeline || "native"} · ${job.job_id}`;
+    const sub = document.createElement("small");
+    const msStr = typeof job.elapsed_ms === "number" ? ` · ${job.elapsed_ms} ms` : "";
+    sub.textContent = `${job.status}${msStr}`;
+    meta.appendChild(title);
+    meta.appendChild(sub);
+
+    const btns = document.createElement("div");
+    btns.className = "remote-job-btns";
+    const art = job.artifacts || {};
+    if (art.trace_available) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn-ghost btn-xs";
+      b.textContent = "Trace";
+      b.addEventListener("click", async () => {
+        try {
+          const traceJson = await fetchRemoteJobTrace(job.job_id);
+          state.lastRemoteTrace = traceJson;
+          const parsed = extractNodeTimingsFromTrace(traceJson);
+          if (parsed.spanCount > 0) {
+            state.timings = parsed.timings;
+            state.lastRunMeta = {
+              engineLabel: `Native lmflow v${remote.capabilities?.version || "?"}`,
+              steps: parsed.spanCount,
+              backend: "native",
+              cacheHit: false,
+            };
+          }
+          closeRuntimeModal();
+          if (state.activeSlug) {
+            state.inspectorCollapsed = false;
+            state.inspectorTab = "timeline";
+            document.querySelectorAll(".insp-tab").forEach((el) =>
+              el.classList.toggle("active", el.dataset.tab === "timeline")
+            );
+            $("tabDag").classList.add("hidden");
+            $("tabTimeline").classList.remove("hidden");
+            $("tabYaml").classList.add("hidden");
+            $("tabTiming").classList.add("hidden");
+            syncInspectorCollapsedUi();
+            refreshInspector();
+          }
+          showToast(t("toastArtifactLoaded", { id: job.job_id }));
+        } catch (err) {
+          showToast(t("toastArtifactErr", { msg: err?.message || err }));
+        }
+      });
+      btns.appendChild(b);
+    }
+    if (art.diag_dot_available) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn-ghost btn-xs";
+      b.textContent = "DOT";
+      b.addEventListener("click", async () => {
+        try {
+          const dot = await fetchRemoteJobDiagDot(job.job_id);
+          downloadTextArtifact(`lmflow-${job.job_id}.dot`, dot, "text/vnd.graphviz;charset=utf-8");
+        } catch (err) {
+          showToast(t("toastArtifactErr", { msg: err?.message || err }));
+        }
+      });
+      btns.appendChild(b);
+    }
+    if (art.metrics_available) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn-ghost btn-xs";
+      b.textContent = "Metrics";
+      b.addEventListener("click", async () => {
+        try {
+          const prom = await fetchRemoteJobMetrics(job.job_id);
+          downloadTextArtifact(`lmflow-${job.job_id}-metrics.prom`, prom);
+        } catch (err) {
+          showToast(t("toastArtifactErr", { msg: err?.message || err }));
+        }
+      });
+      btns.appendChild(b);
+    }
+    if (art.yaml_available) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn-ghost btn-xs";
+      b.textContent = "YAML";
+      b.addEventListener("click", async () => {
+        try {
+          const yaml = await fetchRemoteJobYaml(job.job_id);
+          downloadTextArtifact(`lmflow-${job.job_id}.yaml`, yaml, "application/x-yaml;charset=utf-8");
+        } catch (err) {
+          showToast(t("toastArtifactErr", { msg: err?.message || err }));
+        }
+      });
+      btns.appendChild(b);
+    }
+
+    row.appendChild(meta);
+    row.appendChild(btns);
+    list.appendChild(row);
+  }
+}
+
+async function refreshRemoteJobsList() {
+  const remote = getRemoteEngineState();
+  if (remote.status !== "connected") {
+    state.remoteJobs = [];
+    renderRemoteJobsList();
+    return;
+  }
+  try {
+    const res = await fetchRemoteJobs();
+    state.remoteJobs = Array.isArray(res?.jobs) ? res.jobs : [];
+  } catch {
+    state.remoteJobs = [];
+  }
+  renderRemoteJobsList();
 }
 
 function formatAdapterLabel(gpuInfo) {
@@ -417,6 +656,9 @@ function renderRuntimeModal() {
 function openRuntimeModal() {
   renderRuntimeModal();
   $("runtimeModal").classList.remove("hidden");
+  if (getRemoteEngineState().status === "connected") {
+    refreshRemoteJobsList();
+  }
 }
 
 function closeRuntimeModal() {
@@ -1306,6 +1548,11 @@ function openPipeline(ppl, searchStr) {
   state.customYamlText = "";
   state.customYamlDag = null;
   state.yamlError = "";
+  state.yamlCheckResult = null;
+  state.lastRemoteJobId = null;
+  state.lastRemoteDiagDot = null;
+  state.lastRemoteMetrics = null;
+  state.lastRemoteYaml = null;
 
   $("focusCrosshair")?.classList.add("hidden");
   $("telemetryPillBar")?.classList.add("hidden");
@@ -1869,10 +2116,39 @@ function syncVideoStageUi() {
       });
       $("videoEngineSub").textContent = t("videoEngineConnectedSub", { endpoint: remote.endpoint });
       $("openVideoEngineModalBtn").textContent = t("videoEngineManageBtn");
+      const readyEl = $("videoEngineReadiness");
+      if (readyEl && state.ppl?.category === "video") {
+        const yamlText =
+          state.customYamlActive && state.customYamlText
+            ? state.customYamlText
+            : hydrateYaml(state.ppl, state.params, { width: 1280, height: 720 });
+        const check = checkPipelineRuntimeReadiness(yamlText, caps);
+        readyEl.innerHTML = "";
+        if (check.totalRequired > 0) {
+          const pill = document.createElement("span");
+          pill.className = "readiness-pill " + (check.ready ? "ok" : "warn");
+          pill.textContent = check.ready
+            ? t("readinessReady", { ready: check.available.length, total: check.totalRequired })
+            : t("readinessMissing", { missing: check.missing.join(", ") });
+          readyEl.appendChild(pill);
+        }
+        if (check.incompatiblePlugins.length > 0) {
+          const pWarn = document.createElement("span");
+          pWarn.className = "readiness-pill err";
+          pWarn.textContent = t("readinessPluginWarn", { count: check.incompatiblePlugins.length });
+          readyEl.appendChild(pWarn);
+        }
+        readyEl.classList.toggle("hidden", readyEl.childElementCount === 0);
+      }
     } else {
       $("videoEngineTitle").textContent = t("videoEngineDisconnectedTitle");
       $("videoEngineSub").innerHTML = t("videoEngineDisconnectedSubHtml");
       $("openVideoEngineModalBtn").textContent = t("videoEngineConnectBtn");
+      const readyEl = $("videoEngineReadiness");
+      if (readyEl) {
+        readyEl.innerHTML = "";
+        readyEl.classList.add("hidden");
+      }
     }
   }
 
@@ -1948,6 +2224,15 @@ async function runCurrentVideoPipeline() {
   state.videoResultUrl = null;
   state.videoResultDownloadUrl = null;
   state.lastRemoteTrace = null;
+  state.lastRemoteJobId = null;
+  state.lastRemoteDiagDot = null;
+  state.lastRemoteMetrics = null;
+  state.lastRemoteYaml = null;
+  const artBar = $("videoJobArtifacts");
+  if (artBar) {
+    artBar.innerHTML = "";
+    artBar.classList.add("hidden");
+  }
   $("videoJobLogs").classList.add("hidden");
   $("videoJobLogs").textContent = "";
   state.doneNodeIds = new Set();
@@ -1971,7 +2256,10 @@ async function runCurrentVideoPipeline() {
       });
     });
 
-    const yaml = hydrateYaml(state.ppl, state.params, { width: 1280, height: 720 });
+    const yaml =
+      state.customYamlActive && state.customYamlText
+        ? state.customYamlText
+        : hydrateYaml(state.ppl, state.params, { width: 1280, height: 720 });
     updateVideoJobPanel({
       statusText: t("videoSubmitted"),
       meta: uploaded.upload_id,
@@ -2043,14 +2331,34 @@ async function runCurrentVideoPipeline() {
           });
         }
 
-        // Fetch real native lmflow Chrome Trace Event JSON for Waterfall Timeline Profiler!
-        try {
-          const traceJson = await fetchRemoteJobTrace(snap.job_id);
-          state.lastRemoteTrace = traceJson;
-        } catch {
-          // Trace file may be absent if native CLI was started without trace
+        state.lastRemoteJobId = snap.job_id;
+        // Fetch real native artifacts in parallel (Trace, Diag DOT, Prometheus Metrics, Reproducible YAML)
+        const [traceRes, dotRes, metricsRes, yamlRes] = await Promise.allSettled([
+          fetchRemoteJobTrace(snap.job_id),
+          fetchRemoteJobDiagDot(snap.job_id),
+          hasRemoteFeature("job_metrics") ? fetchRemoteJobMetrics(snap.job_id) : Promise.reject(new Error("unsupported")),
+          hasRemoteFeature("job_yaml") ? fetchRemoteJobYaml(snap.job_id) : Promise.reject(new Error("unsupported")),
+        ]);
+        if (traceRes.status === "fulfilled") {
+          state.lastRemoteTrace = traceRes.value;
+          const parsed = extractNodeTimingsFromTrace(traceRes.value);
+          if (parsed.spanCount > 0) {
+            state.timings = parsed.timings;
+            const caps = getRemoteEngineState().capabilities || {};
+            state.lastRunMeta = {
+              engineLabel: `Native lmflow v${caps.version || "?"}`,
+              steps: parsed.spanCount,
+              backend: "native",
+              cacheHit: false,
+            };
+          }
         }
+        if (dotRes.status === "fulfilled") state.lastRemoteDiagDot = dotRes.value;
+        if (metricsRes.status === "fulfilled") state.lastRemoteMetrics = metricsRes.value;
+        if (yamlRes.status === "fulfilled") state.lastRemoteYaml = yamlRes.value;
 
+        renderVideoJobArtifacts(snap.job_id);
+        refreshRemoteJobsList();
         refreshInspector();
         syncVideoStageUi();
       },
@@ -2098,6 +2406,67 @@ async function runCurrentVideoPipeline() {
     renderDagInspector();
     syncVideoStageUi();
   }
+}
+
+function renderVideoJobArtifacts(jobId) {
+  const bar = $("videoJobArtifacts");
+  if (!bar) return;
+  bar.innerHTML = "";
+  const slug = state.ppl?.slug || "pipeline";
+  const addBtn = (label, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-ghost btn-xs";
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    bar.appendChild(b);
+  };
+  if (state.lastRemoteTrace) {
+    addBtn(t("artifactOpenTimeline"), () => {
+      state.inspectorCollapsed = false;
+      state.inspectorTab = "timeline";
+      document.querySelectorAll(".insp-tab").forEach((el) =>
+        el.classList.toggle("active", el.dataset.tab === "timeline")
+      );
+      $("tabDag").classList.add("hidden");
+      $("tabTimeline").classList.remove("hidden");
+      $("tabYaml").classList.add("hidden");
+      $("tabTiming").classList.add("hidden");
+      syncInspectorCollapsedUi();
+      renderTimelineInspector();
+    });
+    addBtn(t("artifactDownloadTrace"), () => {
+      downloadTextArtifact(
+        `lmflow-${slug}-${jobId}-trace.json`,
+        JSON.stringify(state.lastRemoteTrace, null, 2),
+        "application/json;charset=utf-8"
+      );
+    });
+  }
+  if (state.lastRemoteDiagDot) {
+    addBtn(t("artifactDownloadDot"), () => {
+      downloadTextArtifact(
+        `lmflow-${slug}-${jobId}.dot`,
+        state.lastRemoteDiagDot,
+        "text/vnd.graphviz;charset=utf-8"
+      );
+    });
+  }
+  if (state.lastRemoteMetrics) {
+    addBtn(t("artifactDownloadMetrics"), () => {
+      downloadTextArtifact(`lmflow-${slug}-${jobId}-metrics.prom`, state.lastRemoteMetrics);
+    });
+  }
+  if (state.lastRemoteYaml) {
+    addBtn(t("artifactDownloadYaml"), () => {
+      downloadTextArtifact(
+        `lmflow-${slug}-${jobId}.yaml`,
+        state.lastRemoteYaml,
+        "application/x-yaml;charset=utf-8"
+      );
+    });
+  }
+  bar.classList.toggle("hidden", bar.childElementCount === 0);
 }
 
 /* ==========================================================
@@ -2155,21 +2524,54 @@ function getCurrentYamlText() {
 
 function syncYamlPlaygroundUi() {
   const isImage = state.ppl?.category === "image";
-  const editing = Boolean(state.yamlEditMode && isImage);
+  const isVideo = state.ppl?.category === "video";
+  const remoteConnected = getRemoteEngineState().status === "connected";
+  const canEdit = Boolean(isImage || isVideo);
+  const editing = Boolean(state.yamlEditMode && canEdit);
   const toggleBtn = $("toggleYamlEditBtn");
   if (toggleBtn) {
-    toggleBtn.classList.toggle("hidden", !isImage);
+    toggleBtn.classList.toggle("hidden", !canEdit);
     toggleBtn.textContent = editing ? t("yamlViewBtn") : t("yamlEditBtn");
     toggleBtn.classList.toggle("active", editing);
   }
-  $("runCustomYamlBtn")?.classList.toggle("hidden", !editing);
-  $("shareCustomYamlBtn")?.classList.toggle("hidden", !editing && !state.customYamlActive);
+  $("checkRemoteYamlBtn")?.classList.toggle("hidden", !remoteConnected);
+  $("runCustomYamlBtn")?.classList.toggle("hidden", !(editing && isImage));
+  $("shareCustomYamlBtn")?.classList.toggle("hidden", !(isImage && (editing || state.customYamlActive)));
   $("toggleKernelCatalogBtn")?.classList.toggle("hidden", !editing);
   $("resetCustomYamlBtn")?.classList.toggle("hidden", !state.customYamlActive && !editing);
   $("yamlPlaygroundBar")?.classList.toggle("hidden", !editing);
   $("yamlCustomBadge")?.classList.toggle("hidden", !state.customYamlActive);
   $("yamlCode")?.classList.toggle("hidden", editing);
   $("yamlEditor")?.classList.toggle("hidden", !editing);
+
+  const checkEl = $("yamlCheckBanner");
+  if (checkEl) {
+    const res = state.yamlCheckResult;
+    if (res && res.text) {
+      checkEl.innerHTML = "";
+      const span = document.createElement("span");
+      span.textContent = res.text;
+      checkEl.appendChild(span);
+      if (res.dot) {
+        const dotBtn = document.createElement("button");
+        dotBtn.type = "button";
+        dotBtn.className = "btn-ghost btn-xs";
+        dotBtn.textContent = t("yamlCheckDotBtn");
+        dotBtn.addEventListener("click", () => {
+          downloadTextArtifact(
+            `lmflow-${state.ppl?.slug || "graph"}-check.dot`,
+            res.dot,
+            "text/vnd.graphviz;charset=utf-8"
+          );
+        });
+        checkEl.appendChild(dotBtn);
+      }
+      checkEl.className = `yaml-check-banner ${res.tone || "ok"}`;
+    } else {
+      checkEl.innerHTML = "";
+      checkEl.className = "yaml-check-banner hidden";
+    }
+  }
 
   const errEl = $("yamlErrorBanner");
   if (errEl) {
@@ -2180,6 +2582,56 @@ function syncYamlPlaygroundUi() {
       errEl.textContent = "";
       errEl.classList.add("hidden");
     }
+  }
+}
+
+async function runRemoteYamlCheck() {
+  const remote = getRemoteEngineState();
+  if (remote.status !== "connected") {
+    openRuntimeModal();
+    showToast(t("toastConnectFirst"));
+    return;
+  }
+  const yaml = getCurrentYamlText().trim();
+  if (!yaml) return;
+  const btn = $("checkRemoteYamlBtn");
+  if (btn) btn.disabled = true;
+  state.yamlCheckResult = { tone: "ok", text: t("yamlCheckingRemote"), dot: null };
+  syncYamlPlaygroundUi();
+
+  try {
+    const res = await checkRemoteConfig(yaml, {}, { includeDot: true });
+    if (res?.ok) {
+      const nodeCount = Array.isArray(res.nodes) ? res.nodes.length : 0;
+      const sandboxOk = res.sandbox?.ok !== false;
+      const sandboxLabel = sandboxOk
+        ? t("yamlCheckSandboxSafe")
+        : t("yamlCheckSandboxWarn");
+      state.yamlCheckResult = {
+        tone: sandboxOk ? "ok" : "warn",
+        text: t("yamlCheckOk", { nodes: nodeCount, sandbox: sandboxLabel }),
+        dot: typeof res.dot === "string" ? res.dot : null,
+      };
+      state.yamlError = "";
+      showToast(t("toastYamlCheckOk"));
+    } else {
+      const diag = res?.diagnostics?.[0];
+      const msg = diag?.message || res?.error || "invalid YAML";
+      state.yamlCheckResult = {
+        tone: "err",
+        text: t("yamlCheckFail", { msg }),
+        dot: null,
+      };
+    }
+  } catch (err) {
+    state.yamlCheckResult = {
+      tone: "err",
+      text: t("yamlCheckFail", { msg: err?.message || String(err) }),
+      dot: null,
+    };
+  } finally {
+    if (btn) btn.disabled = false;
+    syncYamlPlaygroundUi();
   }
 }
 
@@ -2207,12 +2659,34 @@ function renderYamlPlaygroundPalettes() {
   const catalogWrap = $("yamlKernelCatalog");
   if (catalogWrap) {
     const en = getLang() === "en";
+    const remote = getRemoteEngineState();
+    const useNativeCatalog =
+      state.ppl?.category === "video" &&
+      remote.status === "connected" &&
+      remote.kernels.length > 0;
+    const entries = useNativeCatalog
+      ? remote.kernels.map((k) => {
+          const name = typeof k === "string" ? k : k.name;
+          const summary = formatKernelContractSummary(k) || (typeof k === "object" ? k.language : "native");
+          return {
+            name,
+            descZh: summary,
+            descEn: summary,
+            snippet: buildNativeKernelSnippet(k),
+          };
+        })
+      : PLAYGROUND_KERNEL_CATALOG;
     catalogWrap.innerHTML = "";
-    for (const k of PLAYGROUND_KERNEL_CATALOG) {
+    for (const k of entries) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "yaml-kernel-chip";
-      btn.innerHTML = `<strong>${k.name}</strong><span>${en ? k.descEn : k.descZh}</span>`;
+      const strong = document.createElement("strong");
+      strong.textContent = k.name;
+      const span = document.createElement("span");
+      span.textContent = en ? k.descEn : k.descZh;
+      btn.appendChild(strong);
+      btn.appendChild(span);
       btn.addEventListener("click", () => {
         const ed = $("yamlEditor");
         if (!ed) return;
@@ -2223,6 +2697,9 @@ function renderYamlPlaygroundPalettes() {
         ed.value = before + sep + k.snippet + "\n" + after;
         ed.focus();
         state.customYamlText = ed.value;
+        state.customYamlActive = true;
+        state.customYamlDag = buildDagFromYaml(ed.value);
+        syncVideoStageUi();
         showToast(t("toastKernelInserted", { name: k.name }));
       });
       catalogWrap.appendChild(btn);
@@ -3072,20 +3549,32 @@ function wireEvents() {
 
   // Interactive YAML Playground wiring
   renderYamlPlaygroundPalettes();
+  $("checkRemoteYamlBtn")?.addEventListener("click", () => runRemoteYamlCheck());
   $("toggleYamlEditBtn")?.addEventListener("click", () => {
-    if (!state.ppl || state.ppl.category !== "image") return;
+    if (!state.ppl) return;
     state.yamlEditMode = !state.yamlEditMode;
     if (state.yamlEditMode && $("yamlEditor")) {
       $("yamlEditor").value = state.customYamlActive && state.customYamlText ? state.customYamlText : $("yamlCode").textContent;
+      renderYamlPlaygroundPalettes();
       setTimeout(() => $("yamlEditor")?.focus(), 20);
     }
     syncYamlPlaygroundUi();
+  });
+  $("yamlEditor")?.addEventListener("input", () => {
+    if (state.ppl?.category === "video" && $("yamlEditor")) {
+      state.customYamlText = $("yamlEditor").value;
+      state.customYamlActive = true;
+      state.customYamlDag = buildDagFromYaml(state.customYamlText);
+      state.yamlCheckResult = null;
+      syncVideoStageUi();
+    }
   });
   $("runCustomYamlBtn")?.addEventListener("click", () => runCustomYamlPlayground());
   $("yamlEditor")?.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      runCustomYamlPlayground();
+      if (state.ppl?.category === "image") runCustomYamlPlayground();
+      else if (getRemoteEngineState().status === "connected") runRemoteYamlCheck();
     }
   });
   $("toggleKernelCatalogBtn")?.addEventListener("click", () => {
@@ -3096,6 +3585,7 @@ function wireEvents() {
     state.customYamlText = "";
     state.customYamlDag = null;
     state.yamlError = "";
+    state.yamlCheckResult = null;
     state.yamlEditMode = false;
     if (window.location.hash.includes("yaml=")) {
       window.history.replaceState({}, "", window.location.pathname + window.location.search);
@@ -3223,9 +3713,16 @@ function wireEvents() {
     showToast(t("toastDisconnected"));
   });
 
-  subscribeRemoteEngine(() => {
+  $("refreshRemoteJobsBtn")?.addEventListener("click", () => refreshRemoteJobsList());
+
+  subscribeRemoteEngine((snap) => {
     updateRuntimeBadgeUi();
-    if (!$("runtimeModal").classList.contains("hidden")) {
+    syncYamlPlaygroundUi();
+    renderYamlPlaygroundPalettes();
+    if (snap.status === "connected" && !$("runtimeModal").classList.contains("hidden")) {
+      renderRemoteEngineSection();
+      refreshRemoteJobsList();
+    } else if (!$("runtimeModal").classList.contains("hidden")) {
       renderRemoteEngineSection();
     }
   });
