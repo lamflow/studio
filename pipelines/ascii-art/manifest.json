@@ -1,0 +1,209 @@
+{
+  "slug": "ascii-art",
+  "order": 12,
+  "featured": true,
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "name": "边缘感知字符画",
+  "nameEn": "Edge-Aware ASCII Art",
+  "shortName": "字符画",
+  "shortNameEn": "ASCII Art",
+  "category": "image",
+  "runtimeBadge": "Rust + JS 混编分支",
+  "runtimeBadgeEn": "Rust + JS Branch DAG",
+  "runtimeTone": "cyan",
+  "runtimes": [
+    "wasm",
+    "backend"
+  ],
+  "defaultRuntime": "wasm",
+  "nodeCountLabel": "4 节点混编分支图",
+  "nodeCountLabelEn": "4-Node Hybrid DAG",
+  "summary": "并行 Rust 保边平滑 + Sobel 轮廓提取支路，汇入懒加载 JS 算子 AsciiArtRender，按结构方向 (/ | \\ -) 与亮度实时渲染矩阵绿磷、琥珀 CRT 或真彩字符画。",
+  "summaryEn": "Parallel Rust bilateral smoothing + Sobel edge branch merged into lazy-loaded JS kernel AsciiArtRender for edge-directional (/ | \\ -) Matrix, Amber CRT, True Color, or Paper ASCII art.",
+  "description": "展示双输入支路融合（2-input Branch & Merge）的 Rust + JS 混编 LMFlow 图：Rust 算子提取平滑色块与抗锯齿边缘掩码，按需懒加载的 JS 算子结合边缘梯度选择方向字符并渲染 5×7 点阵字形，零延迟支持实时摄像头。",
+  "descriptionEn": "Demonstrates a two-branch hybrid Rust + JS LMFlow DAG: compiled Rust kernels extract denoised tones and Sobel ink contours, then a lazy-loaded JS merge kernel selects directional edge glyphs and renders crisp 5×7 bitmap characters in real time.",
+  "tags": [
+    "JS 自定义算子",
+    "双支路融合",
+    "字符画",
+    "实时摄像头"
+  ],
+  "tagsEn": [
+    "Custom JS Kernel",
+    "Branch & Merge",
+    "ASCII Art",
+    "Webcam Ready"
+  ],
+  "defaultSample": "cyberpunk",
+  "supportsMaskView": false,
+  "supportsWebcam": true,
+  "accent": "#22d3ee",
+  "defaults": {
+    "theme": "matrix",
+    "cell_size": 8,
+    "contrast": 1.25,
+    "edge_boost": 0.45,
+    "scanlines": true
+  },
+  "controls": [
+    {
+      "key": "theme",
+      "type": "chips",
+      "label": "终端配色风格",
+      "labelEn": "Terminal Theme",
+      "options": [
+        {
+          "value": "matrix",
+          "label": "矩阵绿磷",
+          "labelEn": "Matrix Green"
+        },
+        {
+          "value": "amber",
+          "label": "琥珀 CRT",
+          "labelEn": "Amber CRT"
+        },
+        {
+          "value": "color",
+          "label": "真彩终端",
+          "labelEn": "True Color"
+        },
+        {
+          "value": "paper",
+          "label": "黑墨打字机",
+          "labelEn": "Typewriter Paper"
+        }
+      ]
+    },
+    {
+      "key": "cell_size",
+      "type": "range",
+      "label": "字符网格大小",
+      "labelEn": "Glyph Cell Size",
+      "min": 6,
+      "max": 16,
+      "step": 1,
+      "unit": "px"
+    },
+    {
+      "key": "contrast",
+      "type": "range",
+      "label": "明暗反差",
+      "labelEn": "Luma Contrast",
+      "min": 0.7,
+      "max": 2,
+      "step": 0.05
+    },
+    {
+      "key": "edge_boost",
+      "type": "range",
+      "label": "轮廓方向字符权重",
+      "labelEn": "Edge Glyph Weight",
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    {
+      "key": "scanlines",
+      "type": "toggle",
+      "label": "CRT 扫描线与荧光质感",
+      "labelEn": "CRT Scanlines & Phosphor",
+      "hint": "在暗色终端主题叠加细腻水平扫描线与像素辉光",
+      "hintEn": "Adds subtle horizontal CRT scanlines and phosphor glow on dark themes"
+    }
+  ],
+  "dag": {
+    "summary": "Image In → [StudioEdgeSmooth || StudioRgbaToGray → StudioEdgeInk] → AsciiArtRender (JS) → Out",
+    "summaryEn": "Image In → [StudioEdgeSmooth || StudioRgbaToGray → StudioEdgeInk] → AsciiArtRender (JS) → Out",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "输入图像",
+        "titleEn": "Image In",
+        "kernel": "rgba",
+        "x": 16,
+        "y": 54,
+        "kind": "io"
+      },
+      {
+        "id": "smooth",
+        "title": "保边平滑",
+        "titleEn": "Edge Smooth",
+        "kernel": "StudioEdgeSmooth",
+        "x": 200,
+        "y": 14,
+        "kind": "lmflow"
+      },
+      {
+        "id": "gray",
+        "title": "亮度转换",
+        "titleEn": "Luma Gray",
+        "kernel": "StudioRgbaToGray",
+        "x": 200,
+        "y": 94,
+        "kind": "lmflow"
+      },
+      {
+        "id": "ink",
+        "title": "Sobel 轮廓",
+        "titleEn": "Sobel Edges",
+        "kernel": "StudioEdgeInk",
+        "x": 384,
+        "y": 94,
+        "kind": "lmflow"
+      },
+      {
+        "id": "ascii",
+        "title": "字符点阵融合",
+        "titleEn": "ASCII Merge",
+        "kernel": "AsciiArtRender",
+        "x": 568,
+        "y": 54,
+        "kind": "js"
+      },
+      {
+        "id": "out",
+        "title": "输出字符画",
+        "titleEn": "ASCII Out",
+        "kernel": "out",
+        "x": 752,
+        "y": 54,
+        "kind": "io"
+      }
+    ],
+    "edges": [
+      {
+        "from": "in",
+        "to": "smooth",
+        "port": "rgba"
+      },
+      {
+        "from": "in",
+        "to": "gray",
+        "port": "rgba"
+      },
+      {
+        "from": "gray",
+        "to": "ink",
+        "port": "luma"
+      },
+      {
+        "from": "smooth",
+        "to": "ascii",
+        "port": "smoothed"
+      },
+      {
+        "from": "ink",
+        "to": "ascii",
+        "port": "edges"
+      },
+      {
+        "from": "ascii",
+        "to": "out",
+        "port": "out"
+      }
+    ]
+  }
+}

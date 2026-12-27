@@ -88,6 +88,7 @@ const state = {
   lastDepthBytes: null,
   lastDepthDims: null,
   viewMode: "compare", // compare | result | alpha
+  peekingBefore: false,
   splitRatio: 0.48,
   timings: {},
   lastTimeline: null,
@@ -1020,11 +1021,18 @@ function renderGallery() {
   const imageCount = PIPELINES.filter((p) => p.category === "image").length;
   const videoCount = PIPELINES.filter((p) => p.category === "video").length;
   const onlineCount = PIPELINES.filter((p) => (p.runtimes || []).includes("wasm")).length;
+  const uniqueKernels = new Set();
+  for (const p of PIPELINES) {
+    for (const n of p.dag?.nodes || []) {
+      if (n.kind !== "io" && n.kernel) uniqueKernels.add(n.kernel);
+    }
+  }
 
   $("countAll").textContent = `(${PIPELINES.length})`;
   $("countImage").textContent = `(${imageCount})`;
   $("countVideo").textContent = `(${videoCount})`;
   $("statOnline").textContent = String(onlineCount);
+  if ($("statKernels")) $("statKernels").textContent = String(uniqueKernels.size);
 
   document.querySelectorAll("#galleryTabs .cat-pill").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cat === state.galleryCategory);
@@ -1044,6 +1052,8 @@ function renderGallery() {
       p.summaryEn,
       p.runtimeBadge,
       p.runtimeBadgeEn,
+      ...(p.tags || []),
+      ...(p.tagsEn || []),
       ...(p.dag?.nodes || []).map((n) => `${n.kernel} ${n.title} ${n.titleEn || ""}`),
     ]
       .join(" ")
@@ -1054,9 +1064,22 @@ function renderGallery() {
   const grid = $("pplGrid");
   grid.innerHTML = "";
 
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "gallery-empty-state";
+    empty.innerHTML = `
+      <h3>${t("galleryEmptyTitle")}</h3>
+      <p>${t("galleryEmptyDesc")}</p>
+      <button type="button" class="btn-outline-sm" data-clear-gallery-filter="1">${t("galleryEmptyReset")}</button>
+    `;
+    grid.appendChild(empty);
+    return;
+  }
+
   for (const ppl of filtered) {
     const href = getPipelineHref(ppl.slug);
     const displayPath = `/studio/${ppl.slug}`;
+    const cardTags = (getLang() === "en" && Array.isArray(ppl.tagsEn) && ppl.tagsEn.length ? ppl.tagsEn : ppl.tags || []).slice(0, 3);
     const card = document.createElement("article");
     card.className = "ppl-card" + (ppl.featured ? " featured" : "");
     card.innerHTML = `
@@ -1070,6 +1093,7 @@ function renderGallery() {
           <span class="card-meta">${pick(ppl, "nodeCountLabel")}</span>
         </div>
         <p class="card-desc">${pick(ppl, "summary")}</p>
+        ${cardTags.length ? `<div class="card-tags">${cardTags.map((tag) => `<button type="button" class="card-tag-pill" data-filter-tag="${tag.replace(/"/g, "&quot;")}">${tag}</button>`).join("")}</div>` : ""}
         ${ppl.author?.name ? `<div class="card-author">${ppl.author.github ? `<a href="https://github.com/${encodeURIComponent(ppl.author.github)}" target="_blank" rel="noopener">${t("authorBy", { name: ppl.author.name })}</a>` : `<span>${t("authorBy", { name: ppl.author.name })}</span>`}</div>` : ""}
       </div>
       <div class="card-foot">
@@ -1715,10 +1739,28 @@ function drawAfterCanvas() {
   syncCompareClip();
 }
 
+function setPeekingBefore(active) {
+  const next = Boolean(active && state.ppl?.category === "image" && state.sourceCanvas);
+  if (state.peekingBefore === next) return;
+  state.peekingBefore = next;
+  $("peekBeforeBtn")?.classList.toggle("peeking", next);
+  $("compareFrame")?.classList.toggle("peeking", next);
+  syncCompareClip();
+}
+
 function syncCompareClip() {
   const clip = $("afterClip");
   const line = $("splitLine");
   const beforeTag = $("beforeTag");
+  const afterTag = $("afterTag");
+  if (state.peekingBefore) {
+    clip.style.clipPath = "inset(0 0 0 100%)";
+    line.classList.add("hidden");
+    beforeTag.classList.remove("hidden");
+    afterTag?.classList.add("hidden");
+    return;
+  }
+  afterTag?.classList.remove("hidden");
   if (state.viewMode === "compare") {
     const pct = (state.splitRatio * 100).toFixed(2) + "%";
     clip.style.clipPath = `inset(0 0 0 ${pct})`;
@@ -1730,6 +1772,46 @@ function syncCompareClip() {
     line.classList.add("hidden");
     beforeTag.classList.add("hidden");
   }
+}
+
+function areParamsModified(ppl, params) {
+  if (!ppl || !ppl.defaults || !params) return false;
+  for (const ctrl of ppl.controls || []) {
+    if (ctrl.type === "model") continue;
+    const defVal = ppl.defaults[ctrl.key];
+    const curVal = params[ctrl.key];
+    if (defVal === undefined) continue;
+    if (String(curVal) !== String(defVal)) return true;
+  }
+  return false;
+}
+
+function syncResetParamsUi() {
+  const btn = $("resetParamsBtn");
+  if (!btn) return;
+  const modified = Boolean(state.ppl && areParamsModified(state.ppl, state.params));
+  btn.classList.toggle("hidden", !modified);
+}
+
+function resetParamsToDefaults() {
+  const ppl = state.ppl;
+  if (!ppl || !ppl.defaults) return;
+  const preservedModel = state.params?.model;
+  state.params = { ...ppl.defaults };
+  if (preservedModel && ppl.controls?.some((c) => c.type === "model" && c.key === "model")) {
+    state.params.model = preservedModel;
+  }
+  if (window.location.search && !state.embedMode) {
+    const cleanUrl = getPipelineHref(ppl.slug) + (window.location.hash || "");
+    window.history.replaceState({ slug: ppl.slug }, "", cleanUrl);
+  }
+  renderControls();
+  refreshInspector();
+  syncResetParamsUi();
+  if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
+    runCurrentImagePipeline();
+  }
+  showToast(t("toastParamsReset"));
 }
 
 function syncViewTabs() {
@@ -1767,6 +1849,8 @@ function renderControls() {
       `;
       const input = group.querySelector("input");
       input.addEventListener("input", () => {
+        // Keep reset button visibility synced live as sliders drag
+        setTimeout(syncResetParamsUi, 0);
         const num = Number(input.value);
         state.params[ctrl.key] = num;
         group.querySelector(`[data-val-for="${ctrl.key}"]`).textContent = `${num}${unitStr ? " " + unitStr : ""}`;
@@ -1916,6 +2000,7 @@ function renderControls() {
       const cb = group.querySelector("input");
       cb.addEventListener("change", () => {
         state.params[ctrl.key] = cb.checked;
+        syncResetParamsUi();
         refreshInspectorYamlAndCli();
         if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
           runCurrentImagePipeline();
@@ -1926,6 +2011,7 @@ function renderControls() {
     container.appendChild(group);
   }
   container.scrollTop = prevScrollTop;
+  syncResetParamsUi();
 }
 
 /* ==========================================================
@@ -3078,6 +3164,23 @@ function wireEvents() {
   });
 
   $("pplGrid").addEventListener("click", (e) => {
+    const clearBtn = e.target.closest("[data-clear-gallery-filter]");
+    if (clearBtn) {
+      state.galleryCategory = "all";
+      state.galleryQuery = "";
+      if ($("gallerySearch")) $("gallerySearch").value = "";
+      renderGallery();
+      return;
+    }
+    const tagBtn = e.target.closest("[data-filter-tag]");
+    if (tagBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      state.galleryQuery = tagBtn.dataset.filterTag || "";
+      if ($("gallerySearch")) $("gallerySearch").value = state.galleryQuery;
+      renderGallery();
+      return;
+    }
     const copyBtn = e.target.closest("[data-copy-slug]");
     if (copyBtn) {
       e.preventDefault();
@@ -3211,6 +3314,13 @@ function wireEvents() {
     state.splitRatio = Math.min(0.96, Math.max(0.04, (clientX - rect.left) / rect.width));
     syncCompareClip();
   };
+  $("splitLine").addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    if (state.viewMode !== "compare") return;
+    state.splitRatio = 0.5;
+    syncCompareClip();
+    showToast(t("toastSplitCentered"));
+  });
   $("splitLine").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     dragging = true;
@@ -3736,7 +3846,160 @@ function wireEvents() {
     }
   });
 
+  // Parameter Reset + Hold-to-Peek Original + Keyboard Shortcuts Modal
+  $("resetParamsBtn")?.addEventListener("click", () => resetParamsToDefaults());
+
+  const peekBtn = $("peekBeforeBtn");
+  if (peekBtn) {
+    peekBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      try {
+        peekBtn.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      setPeekingBefore(true);
+    });
+    const endPeek = () => setPeekingBefore(false);
+    peekBtn.addEventListener("pointerup", endPeek);
+    peekBtn.addEventListener("pointercancel", endPeek);
+    peekBtn.addEventListener("lostpointercapture", endPeek);
+  }
+
+  const openShortcutsModal = () => $("shortcutsModal")?.classList.remove("hidden");
+  const closeShortcutsModal = () => $("shortcutsModal")?.classList.add("hidden");
+  $("shortcutsTriggerBtn")?.addEventListener("click", openShortcutsModal);
+  $("closeShortcutsModalBtn")?.addEventListener("click", closeShortcutsModal);
+  $("shortcutsModal")?.addEventListener("click", (e) => {
+    if (e.target === $("shortcutsModal")) closeShortcutsModal();
+  });
+
+  const isTypingTarget = (el) => {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  };
+  const hasAnyModalOpen = () =>
+    !$("runtimeModal")?.classList.contains("hidden") ||
+    !$("exportModal")?.classList.contains("hidden") ||
+    !$("embedModal")?.classList.contains("hidden") ||
+    !$("shortcutsModal")?.classList.contains("hidden");
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!$("shortcutsModal")?.classList.contains("hidden")) {
+        closeShortcutsModal();
+        return;
+      }
+      if (!$("embedModal")?.classList.contains("hidden")) {
+        closeEmbedModal();
+        return;
+      }
+      if (!$("exportModal")?.classList.contains("hidden")) {
+        closeExportModal();
+        return;
+      }
+      if (!$("runtimeModal")?.classList.contains("hidden")) {
+        closeRuntimeModal();
+        return;
+      }
+      if (!state.activeSlug && state.galleryQuery) {
+        state.galleryQuery = "";
+        if ($("gallerySearch")) $("gallerySearch").value = "";
+        renderGallery();
+      }
+      return;
+    }
+
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isTypingTarget(document.activeElement)) return;
+
+    if (e.key === "?") {
+      e.preventDefault();
+      if ($("shortcutsModal")?.classList.contains("hidden")) openShortcutsModal();
+      else closeShortcutsModal();
+      return;
+    }
+    if (hasAnyModalOpen()) return;
+
+    // Gallery view shortcut: "/" focuses search input
+    if (!state.activeSlug) {
+      if (e.key === "/") {
+        e.preventDefault();
+        $("gallerySearch")?.focus();
+      }
+      return;
+    }
+
+    // Workbench shortcuts
+    if (!state.ppl) return;
+    if (e.key === "i" || e.key === "I") {
+      e.preventDefault();
+      state.inspectorCollapsed = !state.inspectorCollapsed;
+      syncInspectorCollapsedUi();
+      return;
+    }
+    if (e.key === "r" || e.key === "R") {
+      if (areParamsModified(state.ppl, state.params)) {
+        e.preventDefault();
+        resetParamsToDefaults();
+      }
+      return;
+    }
+
+    if (state.ppl.category !== "image") return;
+
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (!e.repeat) setPeekingBefore(true);
+      return;
+    }
+    if (e.key === "1") {
+      state.viewMode = "compare";
+      syncViewTabs();
+      drawAfterCanvas();
+      return;
+    }
+    if (e.key === "2") {
+      state.viewMode = "result";
+      syncViewTabs();
+      drawAfterCanvas();
+      return;
+    }
+    if (e.key === "3" && state.ppl.supportsMaskView && !$("alphaViewBtn")?.classList.contains("hidden")) {
+      state.viewMode = "alpha";
+      syncViewTabs();
+      drawAfterCanvas();
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (state.viewMode !== "compare") return;
+      e.preventDefault();
+      const step = e.shiftKey ? 0.01 : 0.05;
+      const delta = e.key === "ArrowLeft" ? -step : step;
+      state.splitRatio = Math.min(0.96, Math.max(0.04, state.splitRatio + delta));
+      syncCompareClip();
+      return;
+    }
+    if (e.key === "e" || e.key === "E") {
+      if (state.resultCanvas) {
+        e.preventDefault();
+        openExportModal();
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space" && state.peekingBefore) {
+      setPeekingBefore(false);
+    }
+  });
+  window.addEventListener("blur", () => {
+    if (state.peekingBefore) setPeekingBefore(false);
+  });
+
   window.addEventListener("popstate", () => {
+    setPeekingBefore(false);
     syncRouteView(detectRouteSlug());
   });
   window.addEventListener("beforeunload", () => stopWebcam(true));
