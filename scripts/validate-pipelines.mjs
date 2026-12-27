@@ -5,9 +5,11 @@
  * Studio schema, DAG referential integrity, YAML placeholder bindings, custom JS kernels,
  * and known browser kernels.
  *
- * SECURITY: Custom JS kernels (pipelines/<slug>/kernels.mjs) are validated exclusively via
- * static ESTree AST analysis (rollup/parseAst). Untrusted contributor JS is NEVER imported
- * or executed during validation.
+ * SECURITY & TRUST BOUNDARY: Custom JS kernels (pipelines/<slug>/kernels.mjs) are validated
+ * exclusively via static ESTree AST analysis (rollup/parseAst) so untrusted PR code is NEVER
+ * imported or executed during CI validation. Static AST checks are a code-admission policy—
+ * NOT a runtime sandbox—and the Studio Web Worker provides thread/DOM execution isolation,
+ * NOT a security boundary for arbitrary untrusted JS. Maintainer review is still required.
  */
 
 import fs from "node:fs";
