@@ -65,11 +65,11 @@ function writeMinimalPipeline(root, slug, kernelName, kernelsCode) {
   fs.writeFileSync(path.join(dir, "kernels.mjs"), kernelsCode);
 }
 
-test("repository pipelines pass static validation", () => {
+test("repository pipelines pass static validation (including audio voice-changer)", () => {
   const res = validatePipelinesDir(path.join(repoRoot, "pipelines"));
   assert.deepEqual(res.errors, []);
-  assert.ok(res.pipelineCount >= 11);
-  assert.ok(res.customKernelCount >= 1);
+  assert.ok(res.pipelineCount >= 13);
+  assert.ok(res.customKernelCount >= 6);
 });
 
 test("SECURITY: validator CLI NEVER executes untrusted kernels.mjs top-level code", () => {

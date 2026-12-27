@@ -2,7 +2,7 @@
 /**
  * LMFlow Studio Community Pipeline Scaffolder
  * Usage:
- *   npm run new:ppl -- <slug> [--category image|video] [--with-js-kernel] [--author Name] [--github handle]
+ *   npm run new:ppl -- <slug> [--category image|video|audio] [--with-js-kernel] [--author Name] [--github handle]
  */
 
 import fs from "node:fs";
@@ -37,17 +37,20 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 if (!args.slug || !SLUG_RE.test(args.slug)) {
   console.error(
-    "Usage: npm run new:ppl -- <kebab-case-slug> [--category image|video] [--with-js-kernel] [--author Name] [--github handle]"
+    "Usage: npm run new:ppl -- <kebab-case-slug> [--category image|video|audio] [--with-js-kernel] [--author Name] [--github handle]"
   );
   process.exit(1);
 }
-if (args.category !== "image" && args.category !== "video") {
-  console.error("--category must be image or video.");
+if (args.category !== "image" && args.category !== "video" && args.category !== "audio") {
+  console.error("--category must be image, video, or audio.");
   process.exit(1);
 }
 if (args.category === "video" && args.withJsKernel) {
-  console.error("--with-js-kernel is only supported for browser image pipelines (--category image).");
+  console.error("--with-js-kernel is only supported for browser image or audio pipelines.");
   process.exit(1);
+}
+if (args.category === "audio") {
+  args.withJsKernel = true;
 }
 
 const targetDir = path.join(pipelinesDir, args.slug);

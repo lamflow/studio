@@ -16,6 +16,16 @@ import { renderDagSvg } from "./dag-view.js";
 import { renderTimelineView } from "./timeline-view.js";
 import { WebcamController, hasWebcamSupport, hasRecordingSupport } from "./webcam-controller.js";
 import {
+  STUDIO_AUDIO_SR,
+  AUDIO_SAMPLES,
+  getOfflineVoiceSample,
+  decodeAudioFileToMonoPcm,
+  encodeWavPcm16,
+  formatAudioTime,
+  drawDualWaveform,
+} from "./audio-utils.js";
+import { StudioAudioController } from "./audio-controller.js";
+import {
   EXPORT_FORMATS,
   formatByteSize,
   buildExportCanvas,
@@ -28,8 +38,13 @@ import {
   initStudioEngine,
   getStudioRuntimeInfo,
   clearStudioModelCache,
+  onStudioWorkerEvent,
   runStudioPipeline,
   runCustomYamlGraph,
+  runAudioPipeline,
+  startAudioStreamSession,
+  updateAudioStreamSession,
+  stopAudioStreamSession,
   releaseStudioResources,
   releaseCanvas,
 } from "./studio-engine.js";
@@ -69,6 +84,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const webcam = new WebcamController();
+const audioCtrl = new StudioAudioController();
 
 const state = {
   // Routing
@@ -127,6 +143,19 @@ const state = {
   exportWatermark: false,
   exportPreviewToken: 0,
   exportLastBlob: null,
+  // Streaming audio / voice-changer workbench state
+  audioSampleId: "voice_demo",
+  audioSourceLabel: "",
+  audioOrigSamples: null,
+  audioProcSamples: null,
+  audioSampleRate: STUDIO_AUDIO_SR,
+  audioTrack: "transformed",
+  audioPlayProgress: 0,
+  audioLoop: false,
+  audioMicMode: "idle", // idle | recording | streaming
+  audioMonitorEnabled: false,
+  audioLastChunkMs: null,
+  audioLivePeaks: null,
   // Live webcam state
   webcamActive: false,
   webcamPaused: false,
@@ -727,6 +756,7 @@ function sharesAiModelFamily(a, b) {
 function syncRouteView(slug, searchOverride = null) {
   const prevSlug = state.activeSlug;
   stopWebcam(true);
+  stopAudioWorkbench(true);
 
   if (prevSlug !== slug) {
     state.runToken += 1;
@@ -869,6 +899,77 @@ async function renderCardThumbnail(canvas, ppl) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
+
+  if (ppl.category === "audio") {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, "#0b1120");
+    grad.addColorStop(0.55, "#151936");
+    grad.addColorStop(1, "#0c1729");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle studio grid
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+    ctx.lineWidth = 1;
+    for (let x = 28; x < w; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+
+    // Center divider
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(18, h * 0.5);
+    ctx.lineTo(w - 18, h * 0.5);
+    ctx.stroke();
+
+    // Top lane: original voice wave (slate/cyan)
+    const bars = 52;
+    const padX = 20;
+    const step = (w - padX * 2) / bars;
+    const bw = Math.max(2.5, step * 0.58);
+    for (let i = 0; i < bars; i++) {
+      const env = Math.sin((i / bars) * Math.PI) * (0.45 + 0.55 * Math.abs(Math.sin(i * 0.42 + 0.6)));
+      const bh = Math.max(4, env * 28);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.58)";
+      ctx.beginPath();
+      ctx.roundRect(padX + i * step, h * 0.28 - bh * 0.5, bw, bh, 2);
+      ctx.fill();
+    }
+
+    // Bottom lane: transformed LMFlow wave (indigo/violet/cyan gradient)
+    const wGrad = ctx.createLinearGradient(padX, 0, w - padX, 0);
+    wGrad.addColorStop(0, "#818cf8");
+    wGrad.addColorStop(0.5, "#c084fc");
+    wGrad.addColorStop(1, "#38bdf8");
+    ctx.fillStyle = wGrad;
+    for (let i = 0; i < bars; i++) {
+      const env = Math.sin((i / bars) * Math.PI) * (0.4 + 0.6 * Math.abs(Math.cos(i * 0.63)));
+      const bh = Math.max(5, env * 40);
+      ctx.beginPath();
+      ctx.roundRect(padX + i * step, h * 0.72 - bh * 0.5, bw, bh, 2);
+      ctx.fill();
+    }
+
+    // Live audio pill overlay
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.strokeStyle = "rgba(129, 140, 248, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(14, 12, 134, 22, 11);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#34d399";
+    ctx.beginPath();
+    ctx.arc(26, 23, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#e0e7ff";
+    ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText("LIVE AUDIO DSP", 36, 26.5);
+    return;
+  }
 
   if (ppl.category === "video") {
     ctx.fillStyle = "#0f1522";
@@ -1019,6 +1120,7 @@ async function renderCardThumbnail(canvas, ppl) {
 
 function renderGallery() {
   const imageCount = PIPELINES.filter((p) => p.category === "image").length;
+  const audioCount = PIPELINES.filter((p) => p.category === "audio").length;
   const videoCount = PIPELINES.filter((p) => p.category === "video").length;
   const onlineCount = PIPELINES.filter((p) => (p.runtimes || []).includes("wasm")).length;
   const uniqueKernels = new Set();
@@ -1030,6 +1132,7 @@ function renderGallery() {
 
   $("countAll").textContent = `(${PIPELINES.length})`;
   $("countImage").textContent = `(${imageCount})`;
+  if ($("countAudio")) $("countAudio").textContent = `(${audioCount})`;
   $("countVideo").textContent = `(${videoCount})`;
   $("statOnline").textContent = String(onlineCount);
   if ($("statKernels")) $("statKernels").textContent = String(uniqueKernels.size);
@@ -1444,6 +1547,22 @@ function syncSidebarCtaUi() {
   const ppl = state.ppl;
   if (!genBtn || !expBtn || !ppl) return;
 
+  if (ppl.category === "audio") {
+    copyImgBtn?.classList.add("hidden");
+    genBtn.dataset.ctaAction = "audio-export";
+    if (state.running) {
+      genBtn.textContent = t("ctaAudioProcessing");
+      genBtn.disabled = true;
+    } else {
+      genBtn.textContent = t("ctaAudioExportWav");
+      genBtn.disabled = !state.audioProcSamples;
+    }
+    expBtn.textContent = t("audioReprocessBtn");
+    expBtn.dataset.ctaAction = "audio-reprocess";
+    expBtn.classList.toggle("hidden", !state.audioOrigSamples || state.audioMicMode !== "idle");
+    return;
+  }
+
   if (ppl.category === "video") {
     copyImgBtn?.classList.add("hidden");
     const connected = getRemoteEngineState().status === "connected";
@@ -1585,15 +1704,26 @@ function openPipeline(ppl, searchStr) {
   syncWebcamUi();
 
   const isVideo = ppl.category === "video";
-  $("imageStage").classList.toggle("hidden", isVideo);
+  const isAudio = ppl.category === "audio";
+  $("imageStage").classList.toggle("hidden", isVideo || isAudio);
   $("videoStage").classList.toggle("hidden", !isVideo);
+  $("audioStage")?.classList.toggle("hidden", !isAudio);
   if (isVideo) {
     syncVideoStageUi();
+  } else if (isAudio) {
+    syncAudioStageUi();
   } else {
     syncSidebarCtaUi();
   }
 
-  if (!isVideo) {
+  if (isAudio) {
+    renderAudioSamplePills();
+    const qsSample = new URLSearchParams(searchStr || "").get("sample");
+    const initialSample = AUDIO_SAMPLES.some((s) => s.id === qsSample)
+      ? qsSample
+      : ppl.defaultSample || "voice_demo";
+    loadOfflineAudioSample(initialSample, false);
+  } else if (!isVideo) {
     if (!ppl.supportsMaskView && state.viewMode === "alpha") {
       state.viewMode = "compare";
       syncViewTabs();
@@ -1617,7 +1747,12 @@ function openPipeline(ppl, searchStr) {
   renderControls();
   refreshInspector();
 
-  if (!isVideo) {
+  if (isAudio) {
+    const hasHashYaml = (window.location.hash || "").includes("yaml=");
+    if (!hasHashYaml) {
+      runCurrentAudioPipeline();
+    }
+  } else if (!isVideo) {
     const hasHashYaml = (window.location.hash || "").includes("yaml=");
     const modelId = getSelectedModelId(ppl, state.params);
     if (hasHashYaml) {
@@ -1810,6 +1945,12 @@ function resetParamsToDefaults() {
   syncResetParamsUi();
   if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
     runCurrentImagePipeline();
+  } else if (ppl.category === "audio") {
+    if (state.audioMicMode === "streaming") {
+      updateAudioStreamSession(ppl, state.params, { sampleRate: state.audioSampleRate });
+    } else {
+      runCurrentAudioPipeline();
+    }
   }
   showToast(t("toastParamsReset"));
 }
@@ -1861,6 +2002,12 @@ function renderControls() {
         state.customYamlDag = null;
         if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
           runCurrentImagePipeline();
+        } else if (ppl.category === "audio") {
+          if (state.audioMicMode === "streaming") {
+            updateAudioStreamSession(ppl, state.params, { sampleRate: state.audioSampleRate });
+          } else {
+            runCurrentAudioPipeline();
+          }
         }
       });
     } else if (ctrl.type === "chips") {
@@ -1873,10 +2020,18 @@ function renderControls() {
         b.textContent = pick(opt, "label");
         b.addEventListener("click", () => {
           state.params[ctrl.key] = opt.value;
+          state.customYamlActive = false;
+          state.customYamlDag = null;
           renderControls();
           refreshInspector();
           if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
             runCurrentImagePipeline();
+          } else if (ppl.category === "audio") {
+            if (state.audioMicMode === "streaming") {
+              updateAudioStreamSession(ppl, state.params, { sampleRate: state.audioSampleRate });
+            } else {
+              runCurrentAudioPipeline();
+            }
           }
         });
         grid.appendChild(b);
@@ -2013,6 +2168,420 @@ function renderControls() {
   container.scrollTop = prevScrollTop;
   syncResetParamsUi();
 }
+
+
+/* ==========================================================
+   STREAMING AUDIO / VOICE CHANGER WORKBENCH
+   ========================================================== */
+function renderAudioSamplePills() {
+  const wrap = $("audioSamplePills");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const s of AUDIO_SAMPLES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sample-pill" + (s.id === state.audioSampleId ? " active" : "");
+    btn.textContent = pick(s, "label");
+    btn.title = pick(s, "hint");
+    btn.addEventListener("click", () => {
+      stopAudioWorkbench(true);
+      loadOfflineAudioSample(s.id, true);
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function loadOfflineAudioSample(sampleId = "voice_demo", shouldRun = true) {
+  const clip = getOfflineVoiceSample(sampleId, STUDIO_AUDIO_SR);
+  const def = AUDIO_SAMPLES.find((s) => s.id === clip.id) || AUDIO_SAMPLES[0];
+  state.audioSampleId = clip.id;
+  state.audioSourceLabel = pick(def, "label");
+  state.audioOrigSamples = clip.samples;
+  state.audioProcSamples = null;
+  state.audioSampleRate = clip.sampleRate;
+  state.audioPlayProgress = 0;
+  state.audioLivePeaks = null;
+  state.audioLastChunkMs = null;
+
+  document.querySelectorAll("#audioSamplePills .sample-pill").forEach((el, idx) => {
+    el.classList.toggle("active", AUDIO_SAMPLES[idx]?.id === clip.id);
+  });
+
+  audioCtrl.stopPlayback();
+  audioCtrl.setClips(state.audioOrigSamples, null, state.audioSampleRate);
+  syncAudioStageUi();
+  redrawAudioWaveform();
+  refreshInspectorYamlAndCli();
+  if (shouldRun) {
+    runCurrentAudioPipeline();
+  }
+}
+
+async function loadUserAudioFile(file) {
+  if (!file) return;
+  try {
+    stopAudioWorkbench(true);
+    const buf = await file.arrayBuffer();
+    const decoded = await decodeAudioFileToMonoPcm(buf, { targetSampleRate: STUDIO_AUDIO_SR, maxDurationSec: 60 });
+    state.audioSampleId = null;
+    state.audioSourceLabel = file.name;
+    state.audioOrigSamples = decoded.samples;
+    state.audioProcSamples = null;
+    state.audioSampleRate = decoded.sampleRate;
+    state.audioPlayProgress = 0;
+    state.audioLivePeaks = null;
+    state.audioLastChunkMs = null;
+    document.querySelectorAll("#audioSamplePills .sample-pill").forEach((el) => el.classList.remove("active"));
+    audioCtrl.setClips(state.audioOrigSamples, null, state.audioSampleRate);
+    syncAudioStageUi();
+    redrawAudioWaveform();
+    refreshInspectorYamlAndCli();
+    showToast(t("toastAudioLoaded", { name: file.name, dur: decoded.durationSec.toFixed(1) }));
+    await runCurrentAudioPipeline();
+  } catch (err) {
+    console.warn("[studio-audio] decode failed:", err);
+    showToast(t("toastAudioInvalid"));
+  }
+}
+
+function redrawAudioWaveform() {
+  const canvas = $("audioWaveformCanvas");
+  if (!canvas || !state.ppl || state.ppl.category !== "audio") return;
+  drawDualWaveform(canvas, state.audioOrigSamples, state.audioProcSamples, {
+    progress: state.audioPlayProgress,
+    activeTrack: state.audioTrack,
+    livePeaks: state.audioLivePeaks,
+    liveMode: state.audioMicMode === "streaming",
+    recording: state.audioMicMode === "recording",
+    origLabel: t("audioWaveOrigLabel"),
+    procLabel: t("audioWaveProcLabel"),
+  });
+}
+
+function renderAudioTelemetry() {
+  const row = $("audioTelemetryRow");
+  if (!row) return;
+  row.innerHTML = "";
+  const meta = state.lastOutputMeta || {};
+  const chips = [];
+
+  if (meta.effective_pitch_st !== undefined) {
+    const sign = Number(meta.effective_pitch_st) > 0 ? "+" : "";
+    chips.push({ label: t("audioTelePitch"), val: `${sign}${meta.effective_pitch_st} st`, accent: true });
+  }
+  if (meta.peak_db !== undefined) {
+    chips.push({ label: t("audioTelePeak"), val: `${meta.peak_db} dBFS` });
+  }
+  if (meta.rms_db !== undefined) {
+    chips.push({ label: t("audioTeleRms"), val: `${meta.rms_db} dBFS` });
+  }
+  if (meta.speech_ratio !== undefined) {
+    chips.push({ label: t("audioTeleSpeech"), val: `${meta.speech_ratio}%` });
+  }
+  if (state.audioMicMode === "streaming" && state.audioLastChunkMs !== null) {
+    chips.push({ label: t("audioTeleLatency"), val: `${state.audioLastChunkMs.toFixed(2)} ms`, accent: true });
+  } else if (state.timings && Object.keys(state.timings).length) {
+    const totalMs = Object.values(state.timings).reduce((a, b) => a + Number(b || 0), 0);
+    chips.push({ label: t("timingTotal", { ms: "" }).replace(/:\s*ms$/, ""), val: `${totalMs.toFixed(1)} ms`, accent: true });
+  }
+
+  for (const c of chips) {
+    const el = document.createElement("span");
+    el.className = "audio-tele-chip" + (c.accent ? " accent" : "");
+    el.innerHTML = `<span>${c.label}</span><strong>${c.val}</strong>`;
+    row.appendChild(el);
+  }
+}
+
+function syncAudioStageUi() {
+  if (!state.ppl || state.ppl.category !== "audio") return;
+  const mode = state.audioMicMode;
+  const modePill = $("audioModePill");
+  if (modePill) {
+    modePill.className =
+      "audio-mode-pill" +
+      (mode === "recording" ? " recording" : mode === "streaming" ? " streaming" : "");
+    modePill.textContent =
+      mode === "recording"
+        ? t("audioModeRecording")
+        : mode === "streaming"
+        ? t("audioModeStreaming")
+        : t("audioModeReady");
+  }
+
+  const dur = state.audioOrigSamples ? state.audioOrigSamples.length / state.audioSampleRate : 0;
+  const srcMeta = $("audioSourceMeta");
+  if (srcMeta) {
+    const srKhz = (state.audioSampleRate / 1000).toFixed(state.audioSampleRate % 1000 === 0 ? 0 : 1);
+    if (mode === "streaming") {
+      srcMeta.textContent =
+        state.lang === "en"
+          ? `🎙️ Live Microphone · ${srKhz} kHz · 512 samples/frame`
+          : `🎙️ 实时麦克风 · ${srKhz} kHz · 512 采样/帧`;
+    } else if (mode === "recording") {
+      srcMeta.textContent =
+        state.lang === "en"
+          ? `🎙️ Recording Mic · ${srKhz} kHz`
+          : `🎙️ 正在录音 · ${srKhz} kHz`;
+    } else {
+      srcMeta.textContent = `${state.audioSourceLabel || t("builtInSample")} · ${srKhz} kHz · ${dur.toFixed(1)}s`;
+    }
+  }
+
+  const recBtn = $("audioRecordBtn");
+  if (recBtn) {
+    recBtn.classList.toggle("active", mode === "recording");
+    if (mode !== "recording" && $("audioRecordLabel")) {
+      $("audioRecordLabel").textContent = t("audioRecStart");
+    }
+  }
+  const liveBtn = $("audioLiveBtn");
+  if (liveBtn) {
+    liveBtn.classList.toggle("active", mode === "streaming");
+    if ($("audioLiveLabel")) {
+      $("audioLiveLabel").textContent = mode === "streaming" ? t("audioLiveStop") : t("audioLiveStart");
+    }
+  }
+
+  $("audioMonitorWrap")?.classList.toggle("hidden", mode !== "streaming");
+  if ($("audioMonitorCheck")) $("audioMonitorCheck").checked = state.audioMonitorEnabled;
+  const latPill = $("audioLatencyPill");
+  if (latPill) {
+    latPill.classList.toggle("hidden", mode !== "streaming");
+    if (state.audioLastChunkMs !== null) {
+      latPill.textContent = `${state.audioLastChunkMs.toFixed(2)} ms / frame`;
+    }
+  }
+
+  const playBtn = $("audioPlayBtn");
+  const playIcon = $("audioPlayIcon");
+  const playLabel = $("audioPlayLabel");
+  if (playBtn && playIcon && playLabel) {
+    playBtn.classList.toggle("playing", audioCtrl.isPlaying);
+    playBtn.disabled = mode !== "idle" || (!state.audioOrigSamples && !state.audioProcSamples);
+    playIcon.textContent = audioCtrl.isPlaying ? "❚❚" : "▶";
+    playLabel.textContent = audioCtrl.isPlaying
+      ? t("audioPauseBtn")
+      : state.audioTrack === "original"
+      ? t("audioPlayOriginal")
+      : t("audioPlayTransformed");
+  }
+
+  document.querySelectorAll("#audioTrackSwitch .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.audioTrack === state.audioTrack);
+  });
+  $("audioLoopBtn")?.classList.toggle("active", state.audioLoop);
+
+  const curSec = state.audioPlayProgress * dur;
+  if ($("audioTimecode")) {
+    $("audioTimecode").textContent = `${formatAudioTime(curSec)} / ${formatAudioTime(dur)}`;
+  }
+
+  renderAudioTelemetry();
+  syncSidebarCtaUi();
+}
+
+async function runCurrentAudioPipeline(customYamlOverride = null) {
+  if (!state.ppl || state.ppl.category !== "audio" || !state.audioOrigSamples) return;
+  const token = ++state.runToken;
+  state.running = true;
+  state.lastRunError = null;
+  state.doneNodeIds = new Set(["in"]);
+  state.activeNodeId = "pitch";
+  syncAudioStageUi();
+
+  const wasPlaying = audioCtrl.isPlaying;
+  const resumeSec = wasPlaying ? audioCtrl.getCurrentTime() : 0;
+
+  try {
+    const out = await runAudioPipeline(
+      state.ppl,
+      state.audioOrigSamples,
+      state.audioSampleRate,
+      state.params,
+      () => {},
+      {
+        lang: getLang(),
+        customYaml: customYamlOverride || (state.customYamlActive ? state.customYamlText : null),
+        silent: true,
+      }
+    );
+    if (token !== state.runToken) return;
+
+    state.audioProcSamples = out.samples;
+    state.audioSampleRate = out.sampleRate;
+    state.timings = out.timings || {};
+    state.lastTimeline = out.timeline || null;
+    state.skippedNodeIds = new Set(out.skippedNodes || []);
+    state.lastOutputMeta = out.outputMeta || null;
+    state.lastRunMeta = {
+      engineLabel: out.engineLabel,
+      ep: out.ep,
+      backend: out.postBackend || "js",
+      steps: out.steps,
+      cacheHit: false,
+      abiVersion: out.abiVersion,
+    };
+    state.doneNodeIds = new Set((getEffectiveDag(state.ppl)?.nodes || []).map((n) => n.id));
+    state.activeNodeId = null;
+
+    audioCtrl.setClips(state.audioOrigSamples, state.audioProcSamples, state.audioSampleRate);
+    if (wasPlaying && state.audioTrack === "transformed") {
+      audioCtrl.play("transformed", resumeSec);
+    }
+
+    const totalMs = Object.values(state.timings).reduce((a, b) => a + Number(b || 0), 0);
+    if ($("audioRunBadge")) {
+      $("audioRunBadge").textContent = `${out.engineLabel} · ${totalMs.toFixed(1)} ms`;
+    }
+
+    redrawAudioWaveform();
+    syncAudioStageUi();
+    refreshInspector();
+    if (customYamlOverride) {
+      showToast(t("toastYamlRunOk", { ms: totalMs.toFixed(1) }));
+    }
+  } catch (err) {
+    if (token !== state.runToken) return;
+    const msg = err?.message || String(err);
+    state.lastRunError = msg;
+    if (customYamlOverride) {
+      state.yamlError = msg;
+      syncYamlPlaygroundUi();
+    }
+    showToast(t("toastRunErr", { msg }));
+  } finally {
+    if (token === state.runToken) {
+      state.running = false;
+      syncAudioStageUi();
+    }
+  }
+}
+
+async function toggleAudioRecord() {
+  if (!state.ppl || state.ppl.category !== "audio") return;
+  if (state.audioMicMode === "streaming") {
+    await toggleAudioLiveStream();
+  }
+  if (state.audioMicMode === "recording") {
+    const cap = await audioCtrl.stopMic();
+    state.audioMicMode = "idle";
+    state.audioLivePeaks = null;
+    if (cap && cap.rawPcm.length > 0) {
+      state.audioSampleId = null;
+      state.audioSourceLabel = getLang() === "en" ? "Mic Recording" : "麦克风录音";
+      state.audioOrigSamples = cap.rawPcm;
+      state.audioSampleRate = cap.sampleRate;
+      state.audioPlayProgress = 0;
+      document.querySelectorAll("#audioSamplePills .sample-pill").forEach((el) => el.classList.remove("active"));
+      audioCtrl.setClips(state.audioOrigSamples, null, state.audioSampleRate);
+      showToast(t("toastAudioRecDone", { dur: cap.durationSec.toFixed(1) }));
+      await runCurrentAudioPipeline();
+    } else {
+      syncAudioStageUi();
+      redrawAudioWaveform();
+    }
+    return;
+  }
+
+  try {
+    await audioCtrl.startMic({ mode: "record" });
+    state.audioMicMode = "recording";
+    state.audioLivePeaks = audioCtrl.livePeaksHistory;
+    syncAudioStageUi();
+    redrawAudioWaveform();
+    showToast(t("toastAudioRecStart"));
+  } catch (err) {
+    state.audioMicMode = "idle";
+    syncAudioStageUi();
+    showToast(t("toastAudioMicDenied", { msg: err?.message || String(err) }));
+  }
+}
+
+async function toggleAudioLiveStream() {
+  if (!state.ppl || state.ppl.category !== "audio") return;
+  if (state.audioMicMode === "recording") {
+    await toggleAudioRecord();
+  }
+  if (state.audioMicMode === "streaming") {
+    const cap = await audioCtrl.stopMic();
+    await stopAudioStreamSession();
+    state.audioMicMode = "idle";
+    state.audioLivePeaks = null;
+    state.audioLastChunkMs = null;
+    if (cap && cap.rawPcm.length > 0) {
+      state.audioSampleId = null;
+      state.audioSourceLabel = getLang() === "en" ? "Live Stream Clip" : "实时变音录制";
+      state.audioOrigSamples = cap.rawPcm;
+      state.audioSampleRate = cap.sampleRate;
+      state.audioPlayProgress = 0;
+      document.querySelectorAll("#audioSamplePills .sample-pill").forEach((el) => el.classList.remove("active"));
+      if (cap.procPcm && cap.procPcm.length > 0) {
+        state.audioProcSamples = cap.procPcm;
+        audioCtrl.setClips(state.audioOrigSamples, state.audioProcSamples, state.audioSampleRate);
+      } else {
+        await runCurrentAudioPipeline();
+      }
+      showToast(t("toastAudioLiveStop", { dur: cap.durationSec.toFixed(1) }));
+    }
+    syncAudioStageUi();
+    redrawAudioWaveform();
+    return;
+  }
+
+  try {
+    const info = await audioCtrl.startMic({
+      mode: "stream",
+      monitorEnabled: state.audioMonitorEnabled,
+      bindWorkerPort: async (workerPort, sr) => {
+        state.audioSampleRate = sr;
+        await startAudioStreamSession(state.ppl, state.params, workerPort, {
+          lang: getLang(),
+          sampleRate: sr,
+          customYaml: state.customYamlActive ? state.customYamlText : null,
+        });
+      },
+    });
+    state.audioMicMode = "streaming";
+    state.audioLivePeaks = audioCtrl.livePeaksHistory;
+    syncAudioStageUi();
+    redrawAudioWaveform();
+    showToast(t("toastAudioLiveStart", { chunk: info.chunkMs }));
+  } catch (err) {
+    await stopAudioStreamSession();
+    state.audioMicMode = "idle";
+    syncAudioStageUi();
+    showToast(t("toastAudioMicDenied", { msg: err?.message || String(err) }));
+  }
+}
+
+function exportCurrentAudioWav() {
+  if (!state.audioProcSamples || !state.audioProcSamples.length) {
+    showToast(t("toastAudioNoClip"));
+    return;
+  }
+  const blob = encodeWavPcm16(state.audioProcSamples, state.audioSampleRate, 1);
+  const preset = state.params?.preset || "voice";
+  const fileName = `lmflow-${state.ppl?.slug || "voice"}-${preset}.wav`;
+  triggerBlobDownload(blob, fileName);
+  showToast(t("toastAudioExported", { name: fileName, size: formatByteSize(blob.size) }));
+}
+
+function stopAudioWorkbench(silent = false) {
+  audioCtrl.stopPlayback();
+  if (state.audioMicMode !== "idle") {
+    audioCtrl.stopMic().catch(() => {});
+    stopAudioStreamSession().catch(() => {});
+    state.audioMicMode = "idle";
+    state.audioLivePeaks = null;
+    state.audioLastChunkMs = null;
+    if (!silent) {
+      syncAudioStageUi();
+      redrawAudioWaveform();
+    }
+  }
+}
+
 
 /* ==========================================================
    RUN REAL LMFLOW ENGINE IMAGE PIPELINE
@@ -2610,9 +3179,11 @@ function getCurrentYamlText() {
 
 function syncYamlPlaygroundUi() {
   const isImage = state.ppl?.category === "image";
+  const isAudio = state.ppl?.category === "audio";
   const isVideo = state.ppl?.category === "video";
   const remoteConnected = getRemoteEngineState().status === "connected";
-  const canEdit = Boolean(isImage || isVideo);
+  const canEdit = Boolean(isImage || isAudio || isVideo);
+  const canRunBrowserYaml = Boolean(isImage || isAudio);
   const editing = Boolean(state.yamlEditMode && canEdit);
   const toggleBtn = $("toggleYamlEditBtn");
   if (toggleBtn) {
@@ -2621,8 +3192,8 @@ function syncYamlPlaygroundUi() {
     toggleBtn.classList.toggle("active", editing);
   }
   $("checkRemoteYamlBtn")?.classList.toggle("hidden", !remoteConnected);
-  $("runCustomYamlBtn")?.classList.toggle("hidden", !(editing && isImage));
-  $("shareCustomYamlBtn")?.classList.toggle("hidden", !(isImage && (editing || state.customYamlActive)));
+  $("runCustomYamlBtn")?.classList.toggle("hidden", !(editing && canRunBrowserYaml));
+  $("shareCustomYamlBtn")?.classList.toggle("hidden", !(canRunBrowserYaml && (editing || state.customYamlActive)));
   $("toggleKernelCatalogBtn")?.classList.toggle("hidden", !editing);
   $("resetCustomYamlBtn")?.classList.toggle("hidden", !state.customYamlActive && !editing);
   $("yamlPlaygroundBar")?.classList.toggle("hidden", !editing);
@@ -2794,9 +3365,21 @@ function renderYamlPlaygroundPalettes() {
 }
 
 async function runCustomYamlPlayground(yamlOverride = null) {
-  if (!state.sourceCanvas || !state.ppl || state.ppl.category !== "image") return;
+  if (!state.ppl) return;
   const yaml = String(yamlOverride ?? $("yamlEditor")?.value ?? "").trim();
   if (!yaml) return;
+
+  if (state.ppl.category === "audio") {
+    state.yamlError = "";
+    state.customYamlText = yaml;
+    state.customYamlActive = true;
+    state.customYamlDag = buildDagFromYaml(yaml);
+    syncYamlPlaygroundUi();
+    await runCurrentAudioPipeline(yaml);
+    return;
+  }
+
+  if (!state.sourceCanvas || state.ppl.category !== "image") return;
 
   const token = ++state.runToken;
   state.running = true;
@@ -2875,7 +3458,7 @@ async function maybeHydrateCustomYamlFromHash() {
   const token = params.get("yaml");
   if (!token) return false;
   const decoded = await decodeYamlFromHash(token);
-  if (!decoded || !state.ppl || state.ppl.category !== "image") return false;
+  if (!decoded || !state.ppl || (state.ppl.category !== "image" && state.ppl.category !== "audio")) return false;
 
   state.yamlEditMode = true;
   state.customYamlActive = true;
@@ -2993,7 +3576,11 @@ function refreshInspectorYamlAndCli() {
   const w = state.sourceCanvas?.width || 900;
   const h = state.sourceCanvas?.height || 600;
   $("yamlSummaryText").textContent = pick(state.ppl.dag, "summary") || state.ppl.yamlPath;
-  let yamlText = hydrateYaml(state.ppl, state.params, { width: w, height: h });
+  let yamlText = hydrateYaml(state.ppl, state.params, {
+    width: w,
+    height: h,
+    sample_rate: state.audioSampleRate,
+  });
   if (state.ppl.slug === "matting" && state.params?.bg_mode === "custom") {
     const modelSpec = AI_MODELS[state.params?.model || state.ppl.defaults?.model];
     yamlText = [
@@ -3042,7 +3629,9 @@ function refreshInspectorYamlAndCli() {
     .slice(0, 4)
     .map(([k, v]) => `${k}=${v}`)
     .join(" ");
-  const cli = `$ lmflow run ${state.ppl.yamlPath} \\\n    -- input=${state.ppl.category === "video" ? "clip.mp4" : "photo.png"} ${overrides}`;
+  const inDemo =
+    state.ppl.category === "video" ? "clip.mp4" : state.ppl.category === "audio" ? "voice.wav" : "photo.png";
+  const cli = `$ lmflow run ${state.ppl.yamlPath} \\\n    -- input=${inDemo} ${overrides}`;
   $("inspectorCliCode").textContent = cli;
   if (state.ppl.category === "video") {
     $("videoCliCode").textContent = cli;
@@ -3119,6 +3708,14 @@ function refreshAllLocalizedUi() {
       }
       if (state.sourceCanvas) drawBeforeCanvas(state.sourceCanvas);
       updateModelPromptOverlay();
+    } else if (state.ppl.category === "audio") {
+      renderAudioSamplePills();
+      if (state.audioSampleId) {
+        const def = AUDIO_SAMPLES.find((s) => s.id === state.audioSampleId);
+        if (def) state.audioSourceLabel = pick(def, "label");
+      }
+      syncAudioStageUi();
+      redrawAudioWaveform();
     } else {
       syncVideoStageUi();
     }
@@ -3545,6 +4142,10 @@ function wireEvents() {
   $("generateBtn").addEventListener("click", () => {
     if (!state.ppl) return;
     const action = $("generateBtn").dataset.ctaAction;
+    if (state.ppl.category === "audio" || action === "audio-export") {
+      exportCurrentAudioWav();
+      return;
+    }
     if (state.ppl.category === "video" || action === "video-run") {
       runCurrentVideoPipeline();
       return;
@@ -3559,6 +4160,10 @@ function wireEvents() {
   });
 
   $("exportBtn").addEventListener("click", () => {
+    if (state.ppl?.category === "audio") {
+      runCurrentAudioPipeline();
+      return;
+    }
     if (state.ppl?.category === "video") {
       if (!state.videoResultDownloadUrl) {
         showToast(t("toastNeedVideoResult"));
@@ -3947,6 +4552,22 @@ function wireEvents() {
       return;
     }
 
+    if (state.ppl.category === "audio") {
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (audioCtrl.isPlaying) audioCtrl.stopPlayback();
+        else audioCtrl.play(state.audioTrack);
+        return;
+      }
+      if (e.key === "e" || e.key === "E") {
+        if (state.audioProcSamples) {
+          e.preventDefault();
+          exportCurrentAudioWav();
+        }
+      }
+      return;
+    }
+
     if (state.ppl.category !== "image") return;
 
     if (e.code === "Space") {
@@ -4002,7 +4623,120 @@ function wireEvents() {
     setPeekingBefore(false);
     syncRouteView(detectRouteSlug());
   });
-  window.addEventListener("beforeunload", () => stopWebcam(true));
+  // Audio Voice Changer workbench bindings
+  audioCtrl.onPlaybackTick = (cur, dur, frac) => {
+    state.audioPlayProgress = frac;
+    if ($("audioTimecode")) {
+      $("audioTimecode").textContent = `${formatAudioTime(cur)} / ${formatAudioTime(dur)}`;
+    }
+    redrawAudioWaveform();
+  };
+  audioCtrl.onPlaybackState = () => {
+    syncAudioStageUi();
+    redrawAudioWaveform();
+  };
+  audioCtrl.onLiveInputPeak = (peaks, elapsedSec) => {
+    state.audioLivePeaks = peaks;
+    if ($("audioRecordLabel") && state.audioMicMode === "recording") {
+      $("audioRecordLabel").textContent = t("audioRecStop", { time: formatAudioTime(elapsedSec) });
+    }
+    redrawAudioWaveform();
+  };
+
+  onStudioWorkerEvent((msg) => {
+    if (msg.event === "audio_stream_telemetry" && state.audioMicMode === "streaming") {
+      const tele = msg.telemetry || {};
+      state.audioLastChunkMs = tele.chunkMs ?? null;
+      state.timings = tele.timings || {};
+      state.lastTimeline = tele.timeline || null;
+      state.lastOutputMeta = tele.outputMeta || null;
+      state.lastRunMeta = {
+        engineLabel: tele.engineLabel || "LMFlow-AI · Live AudioWorklet",
+        ep: "AudioWorklet",
+        backend: "js",
+        steps: tele.steps || 0,
+        cacheHit: false,
+      };
+      state.doneNodeIds = new Set((getEffectiveDag(state.ppl)?.nodes || []).map((n) => n.id));
+      state.audioLivePeaks = audioCtrl.pushStreamPeaks(tele.peaks);
+      syncAudioStageUi();
+      redrawAudioWaveform();
+      if (!state.inspectorCollapsed) {
+        if (state.inspectorTab === "dag") renderDagInspector();
+        else if (state.inspectorTab === "timing") renderTimingInspector();
+      }
+    } else if (msg.event === "audio_stream_error" && state.audioMicMode === "streaming") {
+      showToast(t("toastRunErr", { msg: msg.error || "Audio stream error" }));
+    }
+  });
+
+  $("audioRecordBtn")?.addEventListener("click", () => toggleAudioRecord());
+  $("audioLiveBtn")?.addEventListener("click", () => toggleAudioLiveStream());
+  $("audioUploadBtn")?.addEventListener("click", () => $("audioFileInput")?.click());
+  $("audioFileInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) loadUserAudioFile(file);
+    e.target.value = "";
+  });
+
+  const audioDrop = $("audioDropzone");
+  if (audioDrop) {
+    audioDrop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      $("audioDropOverlay")?.classList.remove("hidden");
+    });
+    audioDrop.addEventListener("dragleave", (e) => {
+      if (!audioDrop.contains(e.relatedTarget)) {
+        $("audioDropOverlay")?.classList.add("hidden");
+      }
+    });
+    audioDrop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      $("audioDropOverlay")?.classList.add("hidden");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadUserAudioFile(file);
+    });
+  }
+
+  $("audioMonitorCheck")?.addEventListener("change", (e) => {
+    state.audioMonitorEnabled = Boolean(e.target.checked);
+    audioCtrl.setMonitorEnabled(state.audioMonitorEnabled);
+  });
+
+  $("audioPlayBtn")?.addEventListener("click", () => {
+    if (audioCtrl.isPlaying) audioCtrl.stopPlayback();
+    else audioCtrl.play(state.audioTrack);
+  });
+  $("audioStopBtn")?.addEventListener("click", () => audioCtrl.stopPlayback());
+  $("audioTrackSwitch")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-audio-track]");
+    if (!btn) return;
+    state.audioTrack = btn.dataset.audioTrack === "original" ? "original" : "transformed";
+    audioCtrl.switchTrack(state.audioTrack);
+    syncAudioStageUi();
+    redrawAudioWaveform();
+  });
+  $("audioLoopBtn")?.addEventListener("click", () => {
+    state.audioLoop = !state.audioLoop;
+    audioCtrl.setLoop(state.audioLoop);
+    syncAudioStageUi();
+  });
+  $("audioWaveformWrap")?.addEventListener("click", (e) => {
+    if (state.audioMicMode !== "idle" || !state.audioOrigSamples) return;
+    const rect = $("audioWaveformWrap").getBoundingClientRect();
+    const padX = 18;
+    const innerW = Math.max(1, rect.width - padX * 2);
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / innerW));
+    audioCtrl.seekFraction(frac);
+  });
+  window.addEventListener("resize", () => {
+    if (state.ppl?.category === "audio") redrawAudioWaveform();
+  });
+
+  window.addEventListener("beforeunload", () => {
+    stopWebcam(true);
+    stopAudioWorkbench(true);
+  });
 }
 
 // Boot!

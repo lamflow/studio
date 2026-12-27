@@ -58,11 +58,12 @@ const SYSTEM_YAML_PLACEHOLDERS = new Set([
   "target_width",
   "target_height",
   "auto_normalize",
+  "sample_rate",
   "input",
   "output",
 ]);
 
-const VALID_CATEGORIES = new Set(["image", "video"]);
+const VALID_CATEGORIES = new Set(["image", "video", "audio"]);
 const VALID_RUNTIMES = new Set(["wasm", "backend"]);
 const VALID_TONES = new Set(["indigo", "sky", "cyan", "emerald", "amber"]);
 const VALID_CONTROL_TYPES = new Set(["range", "chips", "swatches", "toggle", "model", "bg_image"]);

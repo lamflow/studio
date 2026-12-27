@@ -1,5 +1,6 @@
 //! Typed image and tensor helpers over `lmflow::Packet` (`Builtin::Buffer`).
 
+use lmflow::metadata::MetadataValue;
 use lmflow::packet::{dtype, BufferData, Builtin};
 use lmflow::{Error, Packet, Result};
 
@@ -160,6 +161,80 @@ pub fn make_f32_tensor(dims: [usize; 4], values: &[f32]) -> Result<Packet> {
         dst.copy_from_slice(&val.to_ne_bytes());
     }
     Ok(Packet::from_builtin(Builtin::Buffer(buf)))
+}
+
+/// Read an F32 planar PCM audio buffer packet with shape `[channels, samples]`.
+pub fn read_audio_pcm(pkt: &Packet) -> Result<(usize, usize, Vec<f32>)> {
+    let buf = match pkt.as_builtin() {
+        Some(Builtin::Buffer(b)) => b,
+        _ => return Err(Error::Kernel("expected Builtin::Buffer F32 audio PCM packet".into())),
+    };
+    if buf.dtype != dtype::F32 {
+        return Err(Error::Kernel(format!(
+            "expected F32 audio PCM buffer, got dtype {}",
+            buf.dtype
+        )));
+    }
+    let shape = buf.shape_slice();
+    if shape.len() != 2 || shape[0] <= 0 || shape[1] <= 0 {
+        return Err(Error::Kernel(format!(
+            "expected audio PCM shape [channels, samples], got {:?}",
+            shape
+        )));
+    }
+    let channels = shape[0] as usize;
+    let samples = shape[1] as usize;
+    let elem_count = channels.checked_mul(samples).ok_or_else(|| {
+        Error::Kernel("audio PCM dimensions overflow".into())
+    })?;
+    if buf.bytes.len() != elem_count * 4 {
+        return Err(Error::Kernel(format!(
+            "audio PCM byte length mismatch: expected {}, got {}",
+            elem_count * 4,
+            buf.bytes.len()
+        )));
+    }
+    let mut values = Vec::with_capacity(elem_count);
+    for chunk in buf.bytes.chunks_exact(4) {
+        values.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    Ok((channels, samples, values))
+}
+
+/// Construct an F32 planar PCM audio buffer packet with shape `[channels, samples]`.
+pub fn make_audio_pcm(channels: usize, samples: usize, pcm: &[f32]) -> Result<Packet> {
+    if channels == 0 || samples == 0 {
+        return Err(Error::Kernel(
+            "audio PCM channels and samples must be > 0".into(),
+        ));
+    }
+    let expected = channels
+        .checked_mul(samples)
+        .ok_or_else(|| Error::Kernel("audio PCM dimensions overflow".into()))?;
+    if pcm.len() != expected {
+        return Err(Error::Kernel(format!(
+            "audio PCM length mismatch: expected {expected}, got {}",
+            pcm.len()
+        )));
+    }
+    let mut buf = BufferData::new(&[channels as i64, samples as i64], dtype::F32)?;
+    for (dst, &val) in buf.bytes.chunks_exact_mut(4).zip(pcm.iter()) {
+        dst.copy_from_slice(&val.to_ne_bytes());
+    }
+    Ok(Packet::from_builtin(Builtin::Buffer(buf)))
+}
+
+/// Extract `sample_rate` metadata from an audio packet, clamped to a safe range.
+pub fn audio_sample_rate(pkt: &Packet, fallback: u32) -> u32 {
+    let raw = match pkt.metadata().get("sample_rate") {
+        Some(MetadataValue::I64(v)) => *v as f64,
+        Some(MetadataValue::F64(v)) => *v,
+        _ => fallback as f64,
+    };
+    if !raw.is_finite() || raw <= 0.0 {
+        return fallback;
+    }
+    (raw.round() as u32).clamp(8000, 192000)
 }
 
 #[inline]

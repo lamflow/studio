@@ -23,7 +23,12 @@ use lmflow::{register_kernel, DotView, Error, Graph, Timestamp};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-use crate::buffer::{make_f32_tensor, make_rgba, read_f32_tensor, read_gray, read_rgba};
+use lmflow::metadata::MetadataValue;
+
+use crate::buffer::{
+    audio_sample_rate, make_audio_pcm, make_f32_tensor, make_rgba, read_audio_pcm, read_f32_tensor,
+    read_gray, read_rgba,
+};
 
 const AUTO_DELEGATING_EXECUTOR: &str = "__studio_delegating";
 
@@ -385,6 +390,39 @@ fn run_dual_rgba_graph_inner(
     let (ow, oh, bytes) = read_rgba(&out_pkt)?;
     let telemetry = collect_telemetry(&graph, steps);
     Ok((bytes.to_vec(), ow, oh, telemetry))
+}
+
+fn run_audio_graph_inner(
+    yaml: &str,
+    pcm: &[f32],
+    channels: usize,
+    samples: usize,
+    sample_rate: u32,
+) -> lmflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
+    register_all_kernels();
+    let cfg = prepare_wasm_config(yaml)?;
+    let graph = Graph::from_config(cfg)?;
+    let out = graph.add_poller("out")?;
+    graph.start()?;
+
+    let sr = sample_rate.clamp(8000, 192000);
+    let mut pkt = make_audio_pcm(channels, samples, pcm)?.at(Timestamp(0));
+    pkt.set_metadata("sample_rate", MetadataValue::I64(sr as i64));
+    graph.input("audio")?.send(pkt)?;
+    graph.close_all_inputs();
+    let steps = pump_to_completion(&graph);
+
+    if let Some(err) = graph.last_error() {
+        return Err(Error::Kernel(err));
+    }
+
+    let out_pkt = out
+        .try_next()
+        .ok_or_else(|| Error::Kernel("audio graph produced no packet on port `out`".into()))?;
+    let (out_ch, out_samples, out_pcm) = read_audio_pcm(&out_pkt)?;
+    let out_sr = audio_sample_rate(&out_pkt, sr);
+    let telemetry = collect_telemetry_with_meta(&graph, steps, Some(out_pkt.metadata()));
+    Ok((out_pcm, out_ch, out_samples, out_sr, telemetry))
 }
 
 fn map_err(err: Error) -> JsValue {
@@ -763,6 +801,171 @@ pub fn run_dual_rgba_graph(
         &JsValue::from(telemetry.steps as u32),
     )?;
     Ok(res.into())
+}
+
+/// Execute an Audio PCM -> Audio PCM LMFlow YAML graph (Voice Changer or custom audio DSP graph).
+#[wasm_bindgen]
+pub fn run_audio_graph(
+    yaml: &str,
+    pcm: &[f32],
+    channels: u32,
+    samples: u32,
+    sample_rate: u32,
+) -> std::result::Result<JsValue, JsValue> {
+    let (out_pcm, out_ch, out_samples, out_sr, telemetry) = run_audio_graph_inner(
+        yaml,
+        pcm,
+        channels as usize,
+        samples as usize,
+        sample_rate,
+    )
+    .map_err(map_err)?;
+
+    let res = Object::new();
+    let arr = Float32Array::from(out_pcm.as_slice());
+    Reflect::set(&res, &JsValue::from_str("pcm"), &arr)?;
+    Reflect::set(&res, &JsValue::from_str("channels"), &JsValue::from(out_ch as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("samples"),
+        &JsValue::from(out_samples as u32),
+    )?;
+    Reflect::set(&res, &JsValue::from_str("sampleRate"), &JsValue::from(out_sr))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("nodeStatsJson"),
+        &JsValue::from_str(&telemetry.stats_json),
+    )?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("dot"),
+        &JsValue::from_str(&telemetry.dot),
+    )?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("diagDot"),
+        &JsValue::from_str(&telemetry.diag_dot),
+    )?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("outputMetaJson"),
+        &JsValue::from_str(&telemetry.output_meta_json),
+    )?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("steps"),
+        &JsValue::from(telemetry.steps as u32),
+    )?;
+    Ok(res.into())
+}
+
+/// Persistent stateful streaming audio session holding a live `lmflow::Graph`.
+///
+/// Audio kernels constructed via `create()` retain IIR filter memories, pitch delay lines,
+/// oscillator phases, and reverb buffers continuously across `step()` chunks.
+#[wasm_bindgen]
+pub struct AudioGraphSession {
+    graph: Graph,
+    poller: lmflow::Poller,
+    tick: i64,
+}
+
+impl AudioGraphSession {
+    fn new_inner(yaml: &str) -> lmflow::Result<Self> {
+        register_all_kernels();
+        let cfg = prepare_wasm_config(yaml)?;
+        let graph = Graph::from_config(cfg)?;
+        let poller = graph.add_poller("out")?;
+        graph.start()?;
+        Ok(Self {
+            graph,
+            poller,
+            tick: 0,
+        })
+    }
+
+    fn step_inner(
+        &mut self,
+        pcm: &[f32],
+        channels: usize,
+        samples: usize,
+        sample_rate: u32,
+    ) -> lmflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
+        let ts = Timestamp(self.tick);
+        self.tick += 1;
+        let sr = sample_rate.clamp(8000, 192000);
+        let mut pkt = make_audio_pcm(channels, samples, pcm)?.at(ts);
+        pkt.set_metadata("sample_rate", MetadataValue::I64(sr as i64));
+        pkt.set_metadata("chunk_index", MetadataValue::I64(ts.0));
+        self.graph.input("audio")?.send(pkt)?;
+        let steps = pump_to_completion(&self.graph);
+        if let Some(err) = self.graph.last_error() {
+            return Err(Error::Kernel(err));
+        }
+        let mut last_pkt = None;
+        while let Some(p) = self.poller.try_next() {
+            last_pkt = Some(p);
+        }
+        let out_pkt = last_pkt.ok_or_else(|| {
+            Error::Kernel("audio streaming session produced no packet on `out`".into())
+        })?;
+        let (out_ch, out_samples, out_pcm) = read_audio_pcm(&out_pkt)?;
+        let out_sr = audio_sample_rate(&out_pkt, sr);
+        let telemetry = collect_telemetry_with_meta(&self.graph, steps, Some(out_pkt.metadata()));
+        Ok((out_pcm, out_ch, out_samples, out_sr, telemetry))
+    }
+}
+
+#[wasm_bindgen]
+impl AudioGraphSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(yaml: &str) -> std::result::Result<AudioGraphSession, JsValue> {
+        Self::new_inner(yaml).map_err(map_err)
+    }
+
+    pub fn step(
+        &mut self,
+        pcm: &[f32],
+        channels: u32,
+        samples: u32,
+        sample_rate: u32,
+    ) -> std::result::Result<JsValue, JsValue> {
+        let (out_pcm, out_ch, out_samples, out_sr, telemetry) = self
+            .step_inner(pcm, channels as usize, samples as usize, sample_rate)
+            .map_err(map_err)?;
+
+        let res = Object::new();
+        let arr = Float32Array::from(out_pcm.as_slice());
+        Reflect::set(&res, &JsValue::from_str("pcm"), &arr)?;
+        Reflect::set(&res, &JsValue::from_str("channels"), &JsValue::from(out_ch as u32))?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("samples"),
+            &JsValue::from(out_samples as u32),
+        )?;
+        Reflect::set(&res, &JsValue::from_str("sampleRate"), &JsValue::from(out_sr))?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("nodeStatsJson"),
+            &JsValue::from_str(&telemetry.stats_json),
+        )?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("outputMetaJson"),
+            &JsValue::from_str(&telemetry.output_meta_json),
+        )?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("steps"),
+            &JsValue::from(telemetry.steps as u32),
+        )?;
+        Ok(res.into())
+    }
+
+    pub fn close(&mut self) {
+        self.graph.close_all_inputs();
+        let _ = pump_to_completion(&self.graph);
+    }
 }
 
 #[cfg(test)]
@@ -1278,6 +1481,80 @@ nodes:
         assert!(tele.output_meta_json.contains("\"feedback_active\":true"), "{}", tele.output_meta_json);
         let diff_px = out.chunks_exact(4).zip(rgba.chunks_exact(4)).filter(|(a, b)| a != b).count();
         assert!(diff_px > 100, "expected visible feedback trail, got {diff_px} changed pixels");
+    }
+
+    #[test]
+    fn audio_pcm_buffer_and_streaming_session_roundtrip() {
+        #[derive(Default)]
+        struct TestStatefulAudioGain {
+            prev: f32,
+            chunks: i64,
+        }
+        impl lmflow::Kernel for TestStatefulAudioGain {
+            fn process(&mut self, ctx: &mut lmflow::KernelCtx) -> lmflow::Result<()> {
+                let pkt = ctx
+                    .input(0)
+                    .ok_or_else(|| Error::Kernel("missing audio input".into()))?;
+                let (ch, samples, pcm) = read_audio_pcm(pkt)?;
+                let sr = audio_sample_rate(pkt, 24000);
+                let gain = ctx.option_f64("gain", 1.0) as f32;
+                let mut out = Vec::with_capacity(pcm.len());
+                for &x in &pcm {
+                    let y = (x + self.prev) * 0.5 * gain;
+                    self.prev = x;
+                    out.push(y);
+                }
+                self.chunks += 1;
+                let mut out_pkt = make_audio_pcm(ch, samples, &out)?.at(pkt.timestamp());
+                out_pkt.set_metadata("sample_rate", MetadataValue::I64(sr as i64));
+                out_pkt.set_metadata("chunks_seen", MetadataValue::I64(self.chunks));
+                ctx.emit(0, out_pkt)
+            }
+        }
+
+        let _ = register_kernel::<TestStatefulAudioGain>("TestStatefulAudioGain");
+        let pcm: Vec<f32> = (0..256)
+            .map(|i| ((i as f32) * 0.15).sin() * 0.4)
+            .collect();
+        let yaml = r#"
+stats: full
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [audio]
+output_ports: [out]
+nodes:
+  - name: amp
+    kernel: TestStatefulAudioGain
+    executor: web
+    input_ports: [audio]
+    output_ports: [out]
+    options:
+      gain: 0.8
+"#;
+        // 1) One-shot full-clip execution
+        let (full_out, ch, samples, sr, tele) =
+            run_audio_graph_inner(yaml, &pcm, 1, pcm.len(), 24000).unwrap();
+        assert_eq!((ch, samples, sr), (1, 256, 24000));
+        assert!(tele.stats_json.contains("TestStatefulAudioGain"));
+        assert!(tele.output_meta_json.contains(r#""chunks_seen":1"#));
+
+        // 2) Streaming chunk-by-chunk execution over the same persistent AudioGraphSession
+        // must produce bit-identical continuous output with zero boundary seam clicks!
+        let mut sess = AudioGraphSession::new_inner(yaml).unwrap();
+        let mut streamed = Vec::with_capacity(pcm.len());
+        let mut last_meta = String::new();
+        for chunk in pcm.chunks(64) {
+            let (out_c, c_ch, c_n, c_sr, c_tele) =
+                sess.step_inner(chunk, 1, chunk.len(), 24000).unwrap();
+            assert_eq!((c_ch, c_n, c_sr), (1, 64, 24000));
+            streamed.extend_from_slice(&out_c);
+            last_meta = c_tele.output_meta_json;
+        }
+        sess.close();
+        assert!(last_meta.contains(r#""chunks_seen":4"#), "got {last_meta}");
+        for (a, b) in full_out.iter().zip(streamed.iter()) {
+            assert!((a - b).abs() < 1e-6, "streaming seam mismatch: {a} vs {b}");
+        }
     }
 }
 

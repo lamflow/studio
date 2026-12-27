@@ -20,6 +20,12 @@ let runtimeInfo = {
 
 let seq = 0;
 const pending = new Map();
+const streamEventListeners = new Set();
+
+export function onStudioWorkerEvent(fn) {
+  streamEventListeners.add(fn);
+  return () => streamEventListeners.delete(fn);
+}
 
 function isOomLikeError(err) {
   const msg = String(err?.message || err || "");
@@ -71,6 +77,16 @@ function ensureWorker() {
     });
     worker.onmessage = (event) => {
       const msg = event.data || {};
+      if (msg.event) {
+        for (const fn of streamEventListeners) {
+          try {
+            fn(msg);
+          } catch {
+            // ignore listener error
+          }
+        }
+        return;
+      }
       const entry = pending.get(msg.id);
       if (!entry) return;
 
@@ -677,4 +693,144 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
     cacheHit: false,
     abiVersion: res.abiVersion,
   };
+}
+
+/**
+ * Execute an LMFlow Studio audio pipeline (e.g. /studio/voice-changer) inside the Web Worker.
+ * Accepts mono/interleaved Float32Array PCM + sampleRate and returns transformed PCM + telemetry.
+ */
+export async function runAudioPipeline(
+  ppl,
+  samples,
+  sampleRate,
+  params,
+  onProgress = () => {},
+  opts = {}
+) {
+  await initStudioEngine();
+  const lang = opts.lang || "zh";
+  const channels = Math.max(1, Number(opts.channels || 1));
+  const yaml = opts.customYaml || hydrateYaml(ppl, params, { sample_rate: sampleRate });
+  const copy = new Float32Array(samples.length);
+  copy.set(samples);
+
+  const res = await callWorker(
+    {
+      type: "run_audio",
+      slug: ppl.slug,
+      yaml,
+      samplesBuffer: copy.buffer,
+      channels,
+      sampleRate,
+      lang,
+      silent: Boolean(opts.silent),
+    },
+    [copy.buffer],
+    onProgress
+  );
+
+  return {
+    samples: new Float32Array(res.samplesBuffer),
+    channels: res.channels || channels,
+    sampleRate: res.sampleRate || sampleRate,
+    timings: res.timings || {},
+    nodeStats: res.nodeStats || [],
+    skippedNodes: res.skippedNodes || [],
+    outputMeta: res.outputMeta || {},
+    timeline: res.timeline || [],
+    dot: res.dot || "",
+    diagDot: res.diagDot || "",
+    steps: res.steps || 0,
+    engineLabel: res.engineLabel || "LMFlow-AI",
+    ep: res.ep || "",
+    postBackend: res.postBackend || "js",
+    cacheHit: false,
+    abiVersion: res.abiVersion,
+  };
+}
+
+/**
+ * Start a persistent stateful AudioGraphSession in the Worker bound directly to a MessagePort
+ * (typically connected to an AudioWorkletProcessor for off-main-thread real-time mic streaming).
+ */
+export async function startAudioStreamSession(ppl, params, port, opts = {}) {
+  await initStudioEngine();
+  const lang = opts.lang || "zh";
+  const yaml = opts.customYaml || hydrateYaml(ppl, params, { sample_rate: opts.sampleRate || 24000 });
+  return callWorker(
+    {
+      type: "audio_stream_start",
+      slug: ppl.slug,
+      yaml,
+      port,
+      lang,
+    },
+    port ? [port] : []
+  );
+}
+
+/**
+ * Hot-swap YAML parameters on an active AudioGraphSession without interrupting the microphone.
+ */
+export async function updateAudioStreamSession(ppl, params, opts = {}) {
+  if (!worker) return;
+  const yaml = opts.customYaml || hydrateYaml(ppl, params, { sample_rate: opts.sampleRate || 24000 });
+  return callWorker({
+    type: "audio_stream_update",
+    slug: ppl.slug,
+    yaml,
+  });
+}
+
+/**
+ * Step a persistent stateful AudioGraphSession with a single audio chunk via RPC
+ * (useful for chunk-by-chunk verification or non-Worklet streaming callers).
+ */
+export async function stepAudioStreamChunk(ppl, samples, sampleRate, params, opts = {}) {
+  await initStudioEngine();
+  const lang = opts.lang || "zh";
+  const channels = Math.max(1, Number(opts.channels || 1));
+  const yaml = opts.customYaml || hydrateYaml(ppl, params, { sample_rate: sampleRate });
+  const copy = new Float32Array(samples.length);
+  copy.set(samples);
+  const res = await callWorker(
+    {
+      type: "audio_stream_step",
+      slug: ppl.slug,
+      yaml,
+      samplesBuffer: copy.buffer,
+      channels,
+      sampleRate,
+      lang,
+    },
+    [copy.buffer]
+  );
+  return {
+    samples: new Float32Array(res.samplesBuffer),
+    channels: res.channels || channels,
+    sampleRate: res.sampleRate || sampleRate,
+    timings: res.timings || {},
+    nodeStats: res.nodeStats || [],
+    outputMeta: res.outputMeta || {},
+    timeline: res.timeline || [],
+    dot: res.dot || "",
+    diagDot: res.diagDot || "",
+    steps: res.steps || 0,
+    engineLabel: res.engineLabel || "LMFlow-AI",
+    ep: res.ep || "",
+    postBackend: res.postBackend || "js",
+    abiVersion: res.abiVersion,
+  };
+}
+
+/**
+ * Stop and free the persistent AudioGraphSession and close its MessagePort.
+ */
+export async function stopAudioStreamSession() {
+  if (!worker) return;
+  try {
+    await callWorker({ type: "audio_stream_stop" });
+  } catch {
+    // ignore
+  }
 }
