@@ -74,7 +74,10 @@ export const kernels = {
 - `ctx.options()` / `ctx.optionNumber(key, def)` / `ctx.optionString(key, def)` / `ctx.optionBool(key, def)` / `ctx.hasOption(key)`
 - `ctx.nodeName()`, `ctx.kernelName()`, `ctx.numInputs()`, `ctx.numOutputs()`, `ctx.timestamp()`, `ctx.setError(msg)`
 
-> **Sandbox rule**: `kernels.mjs` runs inside the Studio Web Worker as pure compute. `npm run validate:ppls` validates `kernels.mjs` exclusively via **static AST analysis** (untrusted contributor JS is never imported or executed in CI), rejecting imports, top-level side effects, prototype escapes, DOM, network, storage, or dynamic-eval APIs, and verifying no kernel name shadows a built-in Rust kernel or another pipeline's JS kernel.
+> **Execution & admission policy (not a security sandbox)**:
+> - **A Web Worker is execution isolation, not a security boundary.** `kernels.mjs` runs inside the Studio Web Worker for off-main-thread compute and DOM isolation—it does **not** establish a security sandbox and does not inherently block network requests (e.g., `fetch`, `WebSocket`) or other origin-scoped Web Worker APIs.
+> - **Static AST validation is an admission policy, not a runtime sandbox.** `npm run validate:ppls` inspects `kernels.mjs` exclusively via static ESTree AST analysis (so untrusted PR code is never imported or executed in CI), rejecting imports, top-level side effects, prototype-chain escapes, and disallowed globals, and verifying no kernel name shadows a built-in Rust kernel or another pipeline's JS kernel. Static AST checks enforce contribution rules rather than runtime confinement.
+> - **Do not treat the Studio Web Worker as an environment that can safely execute arbitrary untrusted JS.** Every `kernels.mjs` contribution requires human maintainer code review before merge, and merged kernels execute as trusted first-party code under the Studio origin.
 
 ### 3. Validate and preview locally
 
@@ -94,7 +97,7 @@ cargo test && npm run build:full
 ## Pull Request Checklist
 
 Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
-- [ ] `npm run validate:ppls` and `npm run test:validate` pass with zero errors (against `schemas/pipeline-manifest.schema.json`, including static AST `kernels.mjs` safety checks without executing untrusted JS)
+- [ ] `npm run validate:ppls` and `npm run test:validate` pass with zero errors (against `schemas/pipeline-manifest.schema.json`, including static AST `kernels.mjs` admission checks without executing untrusted JS; human maintainer review is still required before merge)
 - [ ] Bilingual metadata provided (`name` + `nameEn`, `summary` + `summaryEn`, control `label` + `labelEn`)
 - [ ] `author: { name, github }` set so attribution displays on the Gallery card
 - [ ] `cargo test` passes and `npm run build` cleanly emits `dist/<slug>/index.html`
@@ -116,9 +119,10 @@ Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
 2. **编写 `graph.yaml` 与可选的 `kernels.mjs`**：
    - 支持直接复用 25 个内置 Rust WASM 算子，或在同一张图里与你的自定义 JS 算子原生混跑（参考 `pipelines/risograph-duotone/`）。
    - `kernels.mjs` 会由 Vite 自动独立拆包，仅访问 `/studio/<slug>` 时在 Web Worker 内按需懒加载并注册进真实 `lmflow::Graph` 调度引擎，对其他页面零体积影响。
+   - **执行与准入边界说明（非安全沙箱）**：Web Worker 仅提供线程隔离与 DOM 隔离，**不是安全边界**，也不天然禁止网络请求；`npm run validate:ppls` 的静态 AST 校验是代码准入策略（确保 CI 不执行 PR 中不可信的 JS），**不等同于运行时沙箱**；不应将 Worker 描述或视为可安全执行任意不可信 JS 的环境，所有 `kernels.mjs` 合入前仍必须经过维护者代码审查。
    - 也可直接在网页底部 **YAML 演练场** 里实时编辑调试。
 3. **本地校验并提 PR**：
    ```bash
    npm run validate:ppls && npm run build
    ```
-   PR 提交后 GitHub Actions 会自动运行 Schema 校验、DAG 引用检查、占位符绑定校验、`kernels.mjs` 导出与安全规则检查、Rust 单元测试与静态路由构建，合入 `main` 后即自动发布上线！
+   PR 提交后 GitHub Actions 会自动运行 Schema 校验、DAG 引用检查、占位符绑定校验、`kernels.mjs` 静态 AST 导出与准入规则检查（不执行 PR 代码）、Rust 单元测试与静态路由构建，经维护者代码审查合入 `main` 后即自动发布上线！
