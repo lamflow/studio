@@ -11,6 +11,10 @@ on:
       - "schemas/**"
       - "package.json"
       - "vite.config.js"
+      - ".github/workflows/validate-pr.yml"
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -28,8 +32,11 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Validate all pipeline manifests & graph YAML
+      - name: Validate all pipeline manifests, graph YAML & static JS kernel ASTs
         run: npm run validate:ppls
+
+      - name: Run static pipeline validator security & regression tests
+        run: npm run test:validate
 
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable

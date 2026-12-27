@@ -74,7 +74,7 @@ export const kernels = {
 - `ctx.options()` / `ctx.optionNumber(key, def)` / `ctx.optionString(key, def)` / `ctx.optionBool(key, def)` / `ctx.hasOption(key)`
 - `ctx.nodeName()`, `ctx.kernelName()`, `ctx.numInputs()`, `ctx.numOutputs()`, `ctx.timestamp()`, `ctx.setError(msg)`
 
-> **Sandbox rule**: `kernels.mjs` runs inside the Studio Web Worker as pure compute. `npm run validate:ppls` rejects DOM, network, storage, or dynamic-eval APIs and verifies no kernel name shadows a built-in Rust kernel or another pipeline's JS kernel.
+> **Sandbox rule**: `kernels.mjs` runs inside the Studio Web Worker as pure compute. `npm run validate:ppls` validates `kernels.mjs` exclusively via **static AST analysis** (untrusted contributor JS is never imported or executed in CI), rejecting imports, top-level side effects, prototype escapes, DOM, network, storage, or dynamic-eval APIs, and verifying no kernel name shadows a built-in Rust kernel or another pipeline's JS kernel.
 
 ### 3. Validate and preview locally
 
@@ -94,7 +94,7 @@ cargo test && npm run build:full
 ## Pull Request Checklist
 
 Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
-- [ ] `npm run validate:ppls` passes with zero errors (against `schemas/pipeline-manifest.schema.json`, including `kernels.mjs` import & safety checks)
+- [ ] `npm run validate:ppls` and `npm run test:validate` pass with zero errors (against `schemas/pipeline-manifest.schema.json`, including static AST `kernels.mjs` safety checks without executing untrusted JS)
 - [ ] Bilingual metadata provided (`name` + `nameEn`, `summary` + `summaryEn`, control `label` + `labelEn`)
 - [ ] `author: { name, github }` set so attribution displays on the Gallery card
 - [ ] `cargo test` passes and `npm run build` cleanly emits `dist/<slug>/index.html`
