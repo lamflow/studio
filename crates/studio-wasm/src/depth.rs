@@ -8,7 +8,7 @@ use lmflow::{Kernel, KernelContract, KernelCtx, Result};
 use crate::buffer::{
     clamp_u8, make_gray, make_rgba, parse_hex_rgb, read_f32_tensor, read_gray, read_rgba,
 };
-use crate::matting::box_mean;
+use crate::matting::{box_mean, box_mean_3ch};
 
 /// Normalize raw Depth Anything V2 disparity ([1, 1, dh, dw] F32) into edge-aligned [H, W] U8 depth map.
 pub struct StudioDepthNormalize {
@@ -82,7 +82,10 @@ impl Kernel for StudioDepthNormalize {
             if (p99 - p1).abs() > 1e-6 {
                 (p1, p99)
             } else {
-                (*samples.first().unwrap_or(&0.0), *samples.last().unwrap_or(&1.0))
+                (
+                    *samples.first().unwrap_or(&0.0),
+                    *samples.last().unwrap_or(&1.0),
+                )
             }
         } else {
             (0.0f32, 1.0f32)
@@ -219,17 +222,25 @@ fn blur_rgb_2pass(
         return (r_ch.to_vec(), g_ch.to_vec(), b_ch.to_vec());
     }
     let n = w * h;
-    let mut tmp = vec![0.0f32; n];
-    let mut mid = vec![0.0f32; n];
+    let mut rgb = vec![0.0f32; n * 3];
+    for i in 0..n {
+        rgb[i * 3] = r_ch[i];
+        rgb[i * 3 + 1] = g_ch[i];
+        rgb[i * 3 + 2] = b_ch[i];
+    }
+    let mut tmp = vec![0.0f32; n * 3];
+    let mut mid = vec![0.0f32; n * 3];
+    box_mean_3ch(&rgb, w, h, radius, &mut tmp, &mut mid);
+    box_mean_3ch(&mid, w, h, radius, &mut tmp, &mut rgb);
+
     let mut br = vec![0.0f32; n];
     let mut bg = vec![0.0f32; n];
     let mut bb = vec![0.0f32; n];
-    box_mean(r_ch, w, h, radius, &mut tmp, &mut mid);
-    box_mean(&mid, w, h, radius, &mut tmp, &mut br);
-    box_mean(g_ch, w, h, radius, &mut tmp, &mut mid);
-    box_mean(&mid, w, h, radius, &mut tmp, &mut bg);
-    box_mean(b_ch, w, h, radius, &mut tmp, &mut mid);
-    box_mean(&mid, w, h, radius, &mut tmp, &mut bb);
+    for i in 0..n {
+        br[i] = rgb[i * 3];
+        bg[i] = rgb[i * 3 + 1];
+        bb[i] = rgb[i * 3 + 2];
+    }
     (br, bg, bb)
 }
 

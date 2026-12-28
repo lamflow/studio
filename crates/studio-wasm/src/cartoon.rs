@@ -50,10 +50,32 @@ impl Kernel for StudioEdgeSmooth {
             *slot = (-(df * df) * inv_2c2).exp();
         }
 
+        // Fold spatial and range weights once per tap instead of multiplying per pixel.
+        let taps = (2 * r + 1) as usize;
+        let mut weight_lut = vec![0.0f32; taps * 766];
+        for (k, _d) in (-r..=r).enumerate() {
+            let base = k * 766;
+            for diff in 0..766 {
+                weight_lut[base + diff] = spatial[k] * range_lut[diff];
+            }
+        }
+
+        // Clamped horizontal neighbor indices are shared by every row and pass.
+        let mut x_indices = vec![0usize; w * taps];
+        for x in 0..w {
+            let xi = x as isize;
+            for (k, d) in (-r..=r).enumerate() {
+                x_indices[x * taps + k] = (xi + d).clamp(0, w as isize - 1) as usize;
+            }
+        }
+
         let mut cur = src.to_vec();
         let mut tmp = vec![0u8; w * h * 4];
-        let wi = w as isize;
         let hi = h as isize;
+        let mut wr = vec![0.0f32; w];
+        let mut wg = vec![0.0f32; w];
+        let mut wb = vec![0.0f32; w];
+        let mut wsum = vec![0.0f32; w];
 
         for _ in 0..self.passes {
             // Horizontal pass: cur -> tmp
@@ -64,61 +86,70 @@ impl Kernel for StudioEdgeSmooth {
                     let cr = cur[ci] as i32;
                     let cg = cur[ci + 1] as i32;
                     let cb = cur[ci + 2] as i32;
-                    let mut wr = 0.0f32;
-                    let mut wg = 0.0f32;
-                    let mut wb = 0.0f32;
-                    let mut wsum = 0.0f32;
-                    let xi = x as isize;
-                    for (k, d) in (-r..=r).enumerate() {
-                        let nx = (xi + d).clamp(0, wi - 1) as usize;
-                        let ni = row + nx * 4;
+                    let mut acc_r = 0.0f32;
+                    let mut acc_g = 0.0f32;
+                    let mut acc_b = 0.0f32;
+                    let mut acc_w = 0.0f32;
+                    let idx_base = x * taps;
+                    for k in 0..taps {
+                        let ni = row + x_indices[idx_base + k] * 4;
                         let nr = cur[ni] as i32;
                         let ng = cur[ni + 1] as i32;
                         let nb = cur[ni + 2] as i32;
                         let diff = ((cr - nr).abs() + (cg - ng).abs() + (cb - nb).abs()) as usize;
-                        let wt = spatial[k] * range_lut[diff];
-                        wr += nr as f32 * wt;
-                        wg += ng as f32 * wt;
-                        wb += nb as f32 * wt;
-                        wsum += wt;
+                        let wt = weight_lut[k * 766 + diff];
+                        acc_r += nr as f32 * wt;
+                        acc_g += ng as f32 * wt;
+                        acc_b += nb as f32 * wt;
+                        acc_w += wt;
                     }
-                    let inv = 1.0 / wsum.max(1e-6);
-                    tmp[ci] = clamp_u8(wr * inv);
-                    tmp[ci + 1] = clamp_u8(wg * inv);
-                    tmp[ci + 2] = clamp_u8(wb * inv);
+                    let inv = 1.0 / acc_w.max(1e-6);
+                    tmp[ci] = clamp_u8(acc_r * inv);
+                    tmp[ci + 1] = clamp_u8(acc_g * inv);
+                    tmp[ci + 2] = clamp_u8(acc_b * inv);
                     tmp[ci + 3] = cur[ci + 3];
                 }
             }
 
-            // Vertical pass: tmp -> cur
+            // Vertical pass: tmp -> cur. Accumulate whole contiguous rows so the hot
+            // loop accesses memory sequentially and can use WASM SIMD128.
             for y in 0..h {
+                wr.fill(0.0);
+                wg.fill(0.0);
+                wb.fill(0.0);
+                wsum.fill(0.0);
                 let yi = y as isize;
-                for x in 0..w {
-                    let ci = (y * w + x) * 4;
-                    let cr = tmp[ci] as i32;
-                    let cg = tmp[ci + 1] as i32;
-                    let cb = tmp[ci + 2] as i32;
-                    let mut wr = 0.0f32;
-                    let mut wg = 0.0f32;
-                    let mut wb = 0.0f32;
-                    let mut wsum = 0.0f32;
-                    for (k, d) in (-r..=r).enumerate() {
-                        let ny = (yi + d).clamp(0, hi - 1) as usize;
-                        let ni = (ny * w + x) * 4;
+                let center_row = &tmp[y * w * 4..(y + 1) * w * 4];
+                for (k, d) in (-r..=r).enumerate() {
+                    let ny = (yi + d).clamp(0, hi - 1) as usize;
+                    let row = ny * w * 4;
+                    let lut_base = k * 766;
+                    for x in 0..w {
+                        let ni = row + x * 4;
                         let nr = tmp[ni] as i32;
                         let ng = tmp[ni + 1] as i32;
                         let nb = tmp[ni + 2] as i32;
-                        let diff = ((cr - nr).abs() + (cg - ng).abs() + (cb - nb).abs()) as usize;
-                        let wt = spatial[k] * range_lut[diff];
-                        wr += nr as f32 * wt;
-                        wg += ng as f32 * wt;
-                        wb += nb as f32 * wt;
-                        wsum += wt;
+                        let ci = x * 4;
+                        let center_r = center_row[ci] as i32;
+                        let center_g = center_row[ci + 1] as i32;
+                        let center_b = center_row[ci + 2] as i32;
+                        let diff = ((center_r - nr).abs()
+                            + (center_g - ng).abs()
+                            + (center_b - nb).abs()) as usize;
+                        let wt = weight_lut[lut_base + diff];
+                        wr[x] += nr as f32 * wt;
+                        wg[x] += ng as f32 * wt;
+                        wb[x] += nb as f32 * wt;
+                        wsum[x] += wt;
                     }
-                    let inv = 1.0 / wsum.max(1e-6);
-                    cur[ci] = clamp_u8(wr * inv);
-                    cur[ci + 1] = clamp_u8(wg * inv);
-                    cur[ci + 2] = clamp_u8(wb * inv);
+                }
+                let out_row = y * w * 4;
+                for x in 0..w {
+                    let ci = out_row + x * 4;
+                    let inv = 1.0 / wsum[x].max(1e-6);
+                    cur[ci] = clamp_u8(wr[x] * inv);
+                    cur[ci + 1] = clamp_u8(wg[x] * inv);
+                    cur[ci + 2] = clamp_u8(wb[x] * inv);
                     cur[ci + 3] = tmp[ci + 3];
                 }
             }

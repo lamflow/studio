@@ -5,6 +5,7 @@
   "type": "module",
   "description": "LMFlow Studio — Preset LMFlow Rust WASM + ONNX Runtime Web pipelines on GitHub Pages.",
   "scripts": {
+    "predev": "node scripts/sync-ort.mjs",
     "dev": "vite",
     "validate:ppls": "node scripts/validate-pipelines.mjs",
     "test:validate": "node --test scripts/tests/validate-pipelines.test.mjs",
@@ -13,12 +14,13 @@
     "test:av": "node --test scripts/tests/av-studio.test.mjs",
     "new:ppl": "node scripts/new-pipeline.mjs",
     "build:wasm": "bash scripts/build-wasm.sh",
+    "prebuild": "node scripts/sync-ort.mjs",
     "build": "vite build",
-    "build:full": "npm run validate:ppls && bash scripts/build-wasm.sh && vite build",
+    "build:full": "npm run validate:ppls && bash scripts/build-wasm.sh && npm run build",
     "preview": "vite preview --host 0.0.0.0 --port 4173"
   },
   "dependencies": {
-    "onnxruntime-web": "^1.24.0"
+    "onnxruntime-web": "1.30.0"
   },
   "devDependencies": {
     "vite": "^6.2.0"

@@ -37,29 +37,43 @@ fn apply_vibrance(r: f32, g: f32, b: f32, amount: f32) -> (f32, f32, f32) {
     )
 }
 
+/// Build the hue-rotation matrix once per kernel activation instead of
+/// evaluating sin/cos/sqrt for every output pixel.
 #[inline]
-fn shift_hue_rgb(r: f32, g: f32, b: f32, deg: f32) -> (f32, f32, f32) {
+fn hue_rotation_matrix(deg: f32) -> [[f32; 3]; 3] {
     if deg.abs() < 0.01 {
-        return (r, g, b);
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     }
     let rad = deg.to_radians();
     let cos_a = rad.cos();
     let sin_a = rad.sin();
     let k = 1.0 / 3.0;
     let sq = (1.0f32 / 3.0).sqrt();
-    let m00 = cos_a + (1.0 - cos_a) * k;
-    let m01 = k * (1.0 - cos_a) - sq * sin_a;
-    let m02 = k * (1.0 - cos_a) + sq * sin_a;
-    let m10 = k * (1.0 - cos_a) + sq * sin_a;
-    let m11 = cos_a + k * (1.0 - cos_a);
-    let m12 = k * (1.0 - cos_a) - sq * sin_a;
-    let m20 = k * (1.0 - cos_a) - sq * sin_a;
-    let m21 = k * (1.0 - cos_a) + sq * sin_a;
-    let m22 = cos_a + k * (1.0 - cos_a);
+    [
+        [
+            cos_a + (1.0 - cos_a) * k,
+            k * (1.0 - cos_a) - sq * sin_a,
+            k * (1.0 - cos_a) + sq * sin_a,
+        ],
+        [
+            k * (1.0 - cos_a) + sq * sin_a,
+            cos_a + k * (1.0 - cos_a),
+            k * (1.0 - cos_a) - sq * sin_a,
+        ],
+        [
+            k * (1.0 - cos_a) - sq * sin_a,
+            k * (1.0 - cos_a) + sq * sin_a,
+            cos_a + k * (1.0 - cos_a),
+        ],
+    ]
+}
+
+#[inline]
+fn apply_hue_matrix(r: f32, g: f32, b: f32, m: &[[f32; 3]; 3]) -> (f32, f32, f32) {
     (
-        (m00 * r + m01 * g + m02 * b).clamp(0.0, 1.0),
-        (m10 * r + m11 * g + m12 * b).clamp(0.0, 1.0),
-        (m20 * r + m21 * g + m22 * b).clamp(0.0, 1.0),
+        (m[0][0] * r + m[0][1] * g + m[0][2] * b).clamp(0.0, 1.0),
+        (m[1][0] * r + m[1][1] * g + m[1][2] * b).clamp(0.0, 1.0),
+        (m[2][0] * r + m[2][1] * g + m[2][2] * b).clamp(0.0, 1.0),
     )
 }
 
@@ -154,6 +168,17 @@ impl Kernel for StudioLowLightBoost {
         let gain = 1.0 + 0.35 * strength;
         let vib = vibrance * strength.min(1.0);
 
+        // The nonlinear shadow-lift ratio only depends on luma. Tabulate it once
+        // instead of evaluating powf for every pixel.
+        const RATIO_LUT_SIZE: usize = 1024;
+        let mut ratio_lut = [0.0f32; RATIO_LUT_SIZE];
+        for (i, slot) in ratio_lut.iter_mut().enumerate() {
+            let l = (i as f32 / (RATIO_LUT_SIZE - 1) as f32).max(1e-4);
+            let lifted = (l.powf(gamma) * gain).min(1.0);
+            let soft = lifted / (1.0 + 0.25 * lifted) * 1.25;
+            *slot = (soft / l).min(2.8);
+        }
+
         for i in 0..(w * h) {
             let p = i * 4;
             let r0 = src[p] as f32 / 255.0;
@@ -161,9 +186,10 @@ impl Kernel for StudioLowLightBoost {
             let b0 = src[p + 2] as f32 / 255.0;
 
             let l0 = rgb_to_luma(r0, g0, b0).max(1e-4);
-            let l_lifted = (l0.powf(gamma) * gain).min(1.0);
-            let l_soft = l_lifted / (1.0 + 0.25 * l_lifted) * 1.25;
-            let ratio = (l_soft / l0).min(2.8);
+            let pos = l0 * (RATIO_LUT_SIZE - 1) as f32;
+            let idx = (pos as usize).min(RATIO_LUT_SIZE - 2);
+            let frac = pos - idx as f32;
+            let ratio = ratio_lut[idx] + (ratio_lut[idx + 1] - ratio_lut[idx]) * frac;
 
             let r1 = (r0 * ratio).clamp(0.0, 1.0);
             let g1 = (g0 * ratio).clamp(0.0, 1.0);
@@ -233,20 +259,20 @@ impl Kernel for StudioAutoTone {
         let blend = (strength * 0.85).clamp(0.0, 1.0);
         let vib = vibrance * strength.min(1.0);
 
+        // Histogram stretch + strength blend is a pure 8-bit channel transform.
+        let mut tone_lut = [0.0f32; 256];
+        for (v, slot) in tone_lut.iter_mut().enumerate() {
+            let x = v as f32 / 255.0;
+            let stretched = ((x - lo_f) * inv_span).clamp(0.0, 1.0);
+            *slot = x + (stretched - x) * blend;
+        }
+
         let mut out = vec![0u8; n * 4];
         for i in 0..n {
             let p = i * 4;
-            let r0 = src[p] as f32 / 255.0;
-            let g0 = src[p + 1] as f32 / 255.0;
-            let b0 = src[p + 2] as f32 / 255.0;
-
-            let rs = ((r0 - lo_f) * inv_span).clamp(0.0, 1.0);
-            let gs = ((g0 - lo_f) * inv_span).clamp(0.0, 1.0);
-            let bs = ((b0 - lo_f) * inv_span).clamp(0.0, 1.0);
-
-            let r1 = r0 + (rs - r0) * blend;
-            let g1 = g0 + (gs - g0) * blend;
-            let b1 = b0 + (bs - b0) * blend;
+            let r1 = tone_lut[src[p] as usize];
+            let g1 = tone_lut[src[p + 1] as usize];
+            let b1 = tone_lut[src[p + 2] as usize];
 
             let (r2, g2, b2) = apply_vibrance(r1, g1, b1, vib);
             out[p] = clamp_u8(r2 * 255.0);
@@ -284,16 +310,17 @@ impl Kernel for StudioFilmGrade {
         let warm = 0.045 * blend;
         let cool = 0.04 * blend;
 
+        let mut scurve_lut = [0.0f32; 256];
+        for (v, slot) in scurve_lut.iter_mut().enumerate() {
+            let x = v as f32 / 255.0;
+            *slot = x + (x * x * (3.0 - 2.0 * x) - x) * blend * 0.75;
+        }
+
         for i in 0..(w * h) {
             let p = i * 4;
-            let r0 = src[p] as f32 / 255.0;
-            let g0 = src[p + 1] as f32 / 255.0;
-            let b0 = src[p + 2] as f32 / 255.0;
-
-            let scurve = |x: f32| x + (x * x * (3.0 - 2.0 * x) - x) * blend * 0.75;
-            let mut r1 = scurve(r0);
-            let mut g1 = scurve(g0);
-            let mut b1 = scurve(b0);
+            let mut r1 = scurve_lut[src[p] as usize];
+            let mut g1 = scurve_lut[src[p + 1] as usize];
+            let mut b1 = scurve_lut[src[p + 2] as usize];
 
             let l = rgb_to_luma(r1, g1, b1);
             r1 = (r1 + warm * l).clamp(0.0, 1.0);
@@ -327,7 +354,9 @@ impl Kernel for StudioRouteJoin {
                 return ctx.emit(0, pkt.clone());
             }
         }
-        Err(Error::InvalidArg("StudioRouteJoin: no active input packet".into()))
+        Err(Error::InvalidArg(
+            "StudioRouteJoin: no active input packet".into(),
+        ))
     }
 }
 
@@ -344,10 +373,12 @@ impl Kernel for StudioFeedbackEcho {
         let drift_x = ctx.option_i64("drift_x", 6).clamp(-32, 32) as i32;
         let drift_y = ctx.option_i64("drift_y", -2).clamp(-32, 32) as i32;
         let hue_shift = ctx.option_f64("hue_shift", 24.0).clamp(-180.0, 180.0) as f32;
+        let glow_hue = hue_rotation_matrix(hue_shift * 0.35);
+        let neon_hue = hue_rotation_matrix(hue_shift);
 
-        let cur_pkt = ctx
-            .input(0)
-            .ok_or_else(|| Error::InvalidArg("StudioFeedbackEcho: missing forward input 0".into()))?;
+        let cur_pkt = ctx.input(0).ok_or_else(|| {
+            Error::InvalidArg("StudioFeedbackEcho: missing forward input 0".into())
+        })?;
         let (w, h, cur) = read_rgba(cur_pkt)?;
         self.frame_idx += 1;
 
@@ -388,7 +419,8 @@ impl Kernel for StudioFeedbackEcho {
                     let pr = prev[p] as f32;
                     let pg = prev[p + 1] as f32;
                     let pb = prev[p + 2] as f32;
-                    let diff = ((cr - pr).abs() + (cg - pg).abs() + (cb - pb).abs()) / (3.0 * 255.0);
+                    let diff =
+                        ((cr - pr).abs() + (cg - pg).abs() + (cb - pb).abs()) / (3.0 * 255.0);
                     let adaptive_a = (alpha + diff * 1.8).clamp(alpha, 0.96);
                     out[p] = clamp_u8(pr + (cr - pr) * adaptive_a);
                     out[p + 1] = clamp_u8(pg + (cg - pg) * adaptive_a);
@@ -410,7 +442,7 @@ impl Kernel for StudioFeedbackEcho {
                         let pr0 = prev[src_p] as f32 / 255.0;
                         let pg0 = prev[src_p + 1] as f32 / 255.0;
                         let pb0 = prev[src_p + 2] as f32 / 255.0;
-                        let (pr, pg, pb) = shift_hue_rgb(pr0, pg0, pb0, hue_shift * 0.35);
+                        let (pr, pg, pb) = apply_hue_matrix(pr0, pg0, pb0, &glow_hue);
 
                         let tr = pr * d;
                         let tg = pg * d;
@@ -441,15 +473,21 @@ impl Kernel for StudioFeedbackEcho {
                         let pr0 = prev[src_p] as f32 / 255.0;
                         let pg0 = prev[src_p + 1] as f32 / 255.0;
                         let pb0 = prev[src_p + 2] as f32 / 255.0;
-                        let (pr, pg, pb) = shift_hue_rgb(pr0, pg0, pb0, hue_shift);
+                        let (pr, pg, pb) = apply_hue_matrix(pr0, pg0, pb0, &neon_hue);
 
                         let tr = pr * d;
                         let tg = pg * d;
                         let tb = pb * d;
 
-                        let nr = (cr * fresh + tr * (1.0 - fresh * 0.45)).max(cr * 0.85).clamp(0.0, 1.0);
-                        let ng = (cg * fresh + tg * (1.0 - fresh * 0.45)).max(cg * 0.85).clamp(0.0, 1.0);
-                        let nb = (cb * fresh + tb * (1.0 - fresh * 0.45)).max(cb * 0.85).clamp(0.0, 1.0);
+                        let nr = (cr * fresh + tr * (1.0 - fresh * 0.45))
+                            .max(cr * 0.85)
+                            .clamp(0.0, 1.0);
+                        let ng = (cg * fresh + tg * (1.0 - fresh * 0.45))
+                            .max(cg * 0.85)
+                            .clamp(0.0, 1.0);
+                        let nb = (cb * fresh + tb * (1.0 - fresh * 0.45))
+                            .max(cb * 0.85)
+                            .clamp(0.0, 1.0);
                         out[dst_p] = clamp_u8(nr * 255.0);
                         out[dst_p + 1] = clamp_u8(ng * 255.0);
                         out[dst_p + 2] = clamp_u8(nb * 255.0);

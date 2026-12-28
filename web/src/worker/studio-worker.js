@@ -21,8 +21,8 @@ import initWasm, {
 } from "../wasm-pkg/lmflow_studio_wasm.js";
 import wasmUrl from "../wasm-pkg/lmflow_studio_wasm_bg.wasm?url";
 import { PIPELINE_KERNEL_LOADERS } from "virtual:studio-kernel-loaders";
-import { AI_MODELS, computeModelInputDims, getModelEffectiveBackend } from "../models.js";
-import { WebGpuStudioEngine } from "./webgpu-kernels.js";
+import { AI_MODELS, computeModelInputDims } from "../models.js";
+import { WebGpuStudioEngine, analyzeImageTelemetry } from "./webgpu-kernels.js";
 
 const MODEL_CACHE_NAME = "lmflow-studio-models-v1";
 const MAX_CACHE_ENTRIES = 1;
@@ -47,6 +47,38 @@ let audioSessionKey = "";
 let audioStreamPort = null;
 let audioStreamLang = "zh";
 let audioStreamLastTelemetryMs = 0;
+
+function computeWorkerImageSignature(rgba, width, height) {
+  let h = (width * 73856093) ^ (height * 19349663);
+  const stride = Math.max(4, Math.floor(rgba.length / 256) * 4);
+  for (let i = 0; i < rgba.length; i += stride) {
+    h = Math.imul(h ^ rgba[i], 2654435761) ^ rgba[i + 1] ^ (rgba[i + 2] << 8);
+  }
+  return `${width}x${height}:${(h >>> 0).toString(16)}`;
+}
+
+async function materializeRgbaMessage(msg) {
+  let rgba;
+  if (msg.imageBitmap && typeof OffscreenCanvas !== "undefined") {
+    try {
+      const canvas = new OffscreenCanvas(msg.width, msg.height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(msg.imageBitmap, 0, 0, msg.width, msg.height);
+      const data = ctx.getImageData(0, 0, msg.width, msg.height).data;
+      rgba = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+        ? new Uint8Array(data.buffer)
+        : new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+    } finally {
+      msg.imageBitmap.close?.();
+      msg.imageBitmap = null;
+    }
+  } else {
+    rgba = new Uint8Array(msg.rgbaBuffer);
+  }
+  msg.rgbaBuffer = rgba.buffer;
+  msg.imageKey = msg.liveMode ? null : msg.imageKey || computeWorkerImageSignature(rgba, msg.width, msg.height);
+  return rgba;
+}
 
 function normalizeJsKernelFactory(spec, name) {
   if (typeof spec === "function") {
@@ -211,6 +243,8 @@ async function ensureOrt() {
       ort.env.logLevel = "error";
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.proxy = false;
+      const base = new URL(import.meta.env.BASE_URL, self.location.href);
+      ort.env.wasm.wasmPaths = new URL("ort/", base).href;
       return ort;
     })();
   }
@@ -409,7 +443,8 @@ async function getOrCreateSession(modelId, onProgress, lang = "zh") {
           stage: en ? `Preparing GPU session (${lbl})…` : `正在准备硬件加速模型 (${lbl})…`,
         });
         session = await ort.InferenceSession.create(modelBytes, {
-          executionProviders: ["webgpu"],
+          executionProviders: [{ name: "webgpu", device: webgpuEngine.device }],
+          preferredOutputLocation: "gpu-buffer",
           graphOptimizationLevel: "all",
         });
         isGpu = true;
@@ -447,24 +482,49 @@ async function getOrCreateSession(modelId, onProgress, lang = "zh") {
   }
 }
 
-async function runSessionWithFallback(modelId, modelSpec, sessEntry, inputTensorData, inputShape, lang) {
+async function runSessionWithFallback(
+  modelId,
+  modelSpec,
+  sessEntry,
+  inputTensorData,
+  inputShape,
+  lang,
+  inputGpu = null,
+  makeCpuInput = null
+) {
   const ort = await ensureOrt();
   let t0 = performance.now();
-  let inputTensor = new ort.Tensor("float32", inputTensorData, inputShape);
+  let inputTensor = null;
   let outputs = null;
+  const makeInput = (useGpu) => {
+    if (useGpu && inputGpu) {
+      // No dispose callback: the GPUBuffer remains owned by the caller.
+      return ort.Tensor.fromGpuBuffer(inputGpu.buffer, { dataType: "float32", dims: inputShape });
+    }
+    return new ort.Tensor("float32", inputTensorData, inputShape);
+  };
   try {
     try {
+      inputTensor = makeInput(sessEntry.isGpu);
       outputs = await sessEntry.session.run({ [sessEntry.inputName]: inputTensor });
     } catch (runErr) {
       if (sessEntry.isGpu) {
         console.warn("[studio-worker] WebGPU model run failed, falling back to CPU:", runErr);
-        inputTensor.dispose?.();
+        inputTensor?.dispose?.();
         inputTensor = null;
         sessionCache.delete(modelId);
         try {
           await sessEntry.session.release?.();
         } catch {
           // ignore
+        }
+        // GPU preprocessing deliberately never materialized a CPU tensor. Redo
+        // only this small model-sized preprocessing step for the WASM fallback.
+        if (!inputTensorData) {
+          if (!makeCpuInput) throw runErr;
+          const cpuInput = makeCpuInput();
+          inputTensorData = cpuInput.data;
+          inputShape = cpuInput.shape;
         }
         const modelBytes = await fetchModelWithProgress(modelSpec, () => {}, lang);
         const cpuSession = await ort.InferenceSession.create(modelBytes, {
@@ -479,7 +539,7 @@ async function runSessionWithFallback(modelId, modelSpec, sessEntry, inputTensor
         };
         sessionCache.set(modelId, sessEntry);
         t0 = performance.now();
-        inputTensor = new ort.Tensor("float32", inputTensorData, inputShape);
+        inputTensor = makeInput(false);
         outputs = await sessEntry.session.run({ [sessEntry.inputName]: inputTensor });
       } else {
         throw runErr;
@@ -495,6 +555,7 @@ async function runSessionWithFallback(modelId, modelSpec, sessEntry, inputTensor
     return { data: copied, dims: outDims, ms, sessEntry };
   } finally {
     inputTensor?.dispose?.();
+    inputGpu?.destroy?.();
     if (outputs) {
       for (const tensor of Object.values(outputs)) {
         tensor?.dispose?.();
@@ -579,6 +640,42 @@ nodes:
       std_g: ${sg}
       std_b: ${sb}
 `;
+}
+
+function runCpuModelInput(modelSpec, dims, rgba, width, height) {
+  const preYaml = buildPreprocessYaml(modelSpec, dims.width, dims.height);
+  const preRes = run_preprocess_graph(preYaml, rgba, width, height);
+  try {
+    const preParsed = parseNodeStats(preRes.nodeStatsJson);
+    return {
+      data: new Float32Array(preRes.tensor),
+      shape: Array.from(preRes.shape),
+      ms: preParsed.timings.pre ?? 0.5,
+    };
+  } finally {
+    preRes.free?.();
+  }
+}
+
+async function prepareModelInput(modelSpec, dims, rgba, width, height, sessEntry, imageKey = null) {
+  if (sessEntry.isGpu && webgpuEngine.ready) {
+    try {
+      const gpuInput = webgpuEngine.runModelInput(
+        rgba, width, height, modelSpec, dims.width, dims.height, imageKey
+      );
+      return {
+        data: null,
+        shape: gpuInput.shape,
+        ms: gpuInput.ms,
+        gpuInput,
+        backend: "webgpu",
+      };
+    } catch (err) {
+      console.warn("[studio-worker] GPU preprocessing failed; using CPU tensor input:", err);
+    }
+  }
+  const cpuInput = runCpuModelInput(modelSpec, dims, rgba, width, height);
+  return { ...cpuInput, gpuInput: null, backend: "cpu" };
 }
 
 function buildSrTileYaml(tileX, tileY, tileW, tileH) {
@@ -666,6 +763,78 @@ function buildUniformTileStarts(totalLen, tileLen, stride) {
   return starts;
 }
 
+function yamlNumber(yaml, key, fallback, kernelName = null) {
+  const text = String(yaml || "");
+  const numberPattern = "([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)";
+  let scope = text;
+  if (kernelName) {
+    const lines = text.split("\n");
+    const kernelLine = new RegExp("^\\s*kernel:\\s*" + kernelName + "\\s*(?:#.*)?$");
+    let start = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (kernelLine.test(lines[i])) { start = i; break; }
+    }
+    if (start >= 0) {
+      let end = lines.length;
+      for (let i = start + 1; i < lines.length; i += 1) {
+        if (/^\s*-\s+name:\s*/.test(lines[i])) { end = i; break; }
+      }
+      scope = lines.slice(start, end).join("\n");
+    }
+  }
+  const match = scope.match(new RegExp("^\\s*" + key + ":\\s*" + numberPattern + "\\s*$", "m"));
+  const value = match ? Number(match[1]) : Number(fallback);
+  return Number.isFinite(value) ? value : Number(fallback);
+}
+
+function inspectRgbaGpuRoute(yaml) {
+  const kernelNames = [...new Set([...String(yaml || "").matchAll(/\bkernel:\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+  if (kernelNames.length === 1 && kernelNames[0] === "AvVideoStylize") {
+    return { kind: "video" };
+  }
+  const allowed = new Set(["StudioImageAnalyze", "StudioRouteJoin", "StudioLowLightBoost", "StudioAutoTone", "StudioFilmGrade"]);
+  if (
+    kernelNames.includes("StudioImageAnalyze") &&
+    kernelNames.every((name) => allowed.has(name)) &&
+    /type:\s*route\b/.test(yaml) &&
+    /mode:\s*first\b/.test(yaml) &&
+    /metadata:\s*mean_luma\s*,\s*op:\s*lt\b/.test(yaml) &&
+    /metadata:\s*contrast\s*,\s*op:\s*lt\b/.test(yaml)
+  ) {
+    return { kind: "color", kernelNames };
+  }
+  return null;
+}
+
+function postSinglePassGpuResult(msg, gpuRes, meta, lang, extra = {}, nodeName = "video_fx", kernelName = "AvVideoStylize") {
+  const durationMs = Number(gpuRes.timings?.video_fx ?? gpuRes.timings?.auto_tone ?? gpuRes.timings?.film_grade ?? gpuRes.timings?.low_light ?? 0);
+  const timeline = buildLinearTimeline([
+    { id: nodeName, label: kernelName, kernel: kernelName, durationMs, backend: "webgpu" },
+  ]);
+  self.postMessage(
+    {
+      id: msg.id,
+      ok: true,
+      result: {
+        rgbaBuffer: gpuRes.rgba.buffer,
+        width: gpuRes.width,
+        height: gpuRes.height,
+        timings: gpuRes.timings,
+        nodeStats: gpuRes.nodeStats,
+        timeline,
+        dot: "",
+        steps: gpuRes.steps,
+        engineLabel: `LMFlow-AI · ${epText(true, lang)}`,
+        ep: epText(true, lang),
+        postBackend: "webgpu",
+        abiVersion: meta.lmflowAbiVersion,
+        ...extra,
+      },
+    },
+    [gpuRes.rgba.buffer],
+  );
+}
+
 self.onmessage = async (event) => {
   const msg = event.data || {};
   const { id, type } = msg;
@@ -727,14 +896,17 @@ self.onmessage = async (event) => {
     if (type === "run_rgba") {
       const meta = await ensureWasm();
       await ensurePipelineKernels(msg.slug);
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
+      const gpuRoute = inspectRgbaGpuRoute(msg.yaml);
       const tryGpuCartoon = msg.slug === "cartoon" && (await canUseWebGpu());
+      const tryGpuSpecial = Boolean(gpuRoute) && !tryGpuCartoon && (await canUseWebGpu());
+      const tryAnyGpu = tryGpuCartoon || tryGpuSpecial;
 
       if (!msg.liveMode) {
         self.postMessage({
           id,
           progress: true,
-          stage: tryGpuCartoon
+          stage: tryAnyGpu
             ? en ? "Running LMFlow-AI GPU compute pipeline…" : "正在通过 LMFlow-AI 硬件加速处理图像…"
             : en ? "Running LMFlow-AI local graph…" : "正在通过 LMFlow-AI 引擎处理图像…",
         });
@@ -777,10 +949,90 @@ self.onmessage = async (event) => {
         }
       }
 
+      if (tryGpuSpecial && gpuRoute.kind === "video") {
+        try {
+          const gpuRes = await webgpuEngine.runVideoStylize(
+            rgba,
+            msg.width,
+            msg.height,
+            msg.params || {},
+            msg.liveMode ? null : msg.imageKey || null,
+          );
+          postSinglePassGpuResult(msg, gpuRes, meta, lang, {}, "video_fx", "AvVideoStylize");
+          return;
+        } catch (gpuErr) {
+          console.warn("[studio-worker] WebGPU video compute failed, falling back to CPU:", gpuErr);
+        }
+      }
+
+      if (tryGpuSpecial && gpuRoute.kind === "color") {
+        try {
+          const tAnalyze = performance.now();
+          const telemetry = analyzeImageTelemetry(rgba, msg.width, msg.height);
+          const analyzeMs = Math.max(0.01, performance.now() - tAnalyze);
+          const darkThreshold = yamlNumber(msg.yaml, "dark_threshold", 0.35);
+          const contrastThreshold = yamlNumber(msg.yaml, "contrast_threshold", 0.12);
+          const branch = telemetry.mean_luma < darkThreshold
+            ? { kind: "lowlight", node: "night_boost", kernel: "StudioLowLightBoost", route: "night_boost" }
+            : telemetry.contrast < contrastThreshold
+              ? { kind: "auto", node: "tone_stretch", kernel: "StudioAutoTone", route: "tone_stretch" }
+              : { kind: "film", node: "film_grade", kernel: "StudioFilmGrade", route: "film_grade" };
+          const gpuRes = await webgpuEngine.runColorKernel(
+            branch.kind,
+            rgba,
+            msg.width,
+            msg.height,
+            {
+              strength: yamlNumber(msg.yaml, "strength", 0.75, branch.kernel),
+              vibrance: yamlNumber(msg.yaml, "vibrance", branch.kind === "auto" ? 0.28 : 0.22, branch.kernel),
+              shadow_lift: yamlNumber(msg.yaml, "shadow_lift", 0.55, branch.kernel),
+            },
+            msg.liveMode ? null : msg.imageKey || null,
+          );
+          const gradeMs = Number(gpuRes.timings[branch.kind === "auto" ? "auto_tone" : branch.kind === "film" ? "film_grade" : "low_light"] || 0);
+          const timings = { analyze: Number(analyzeMs.toFixed(2)), [branch.node]: gradeMs };
+          const nodeStats = [
+            { nodeName: "analyze", kernelName: "StudioImageAnalyze", calls: 1, processed: 1, totalProcessUs: Math.round(analyzeMs * 1000), maxProcessUs: Math.round(analyzeMs * 1000) },
+            { ...(gpuRes.nodeStats[0] || {}), nodeName: branch.node, kernelName: branch.kernel, calls: 1, processed: 1 },
+          ];
+          const timeline = buildLinearTimeline([
+            { id: "analyze", label: "StudioImageAnalyze", kernel: "StudioImageAnalyze", durationMs: analyzeMs, backend: "cpu" },
+            { id: branch.node, label: branch.kernel, kernel: branch.kernel, durationMs: gradeMs, backend: "webgpu" },
+          ]);
+          const skippedNodes = gpuRoute.kernelNames.filter((name) => name.startsWith("Studio") && !["StudioImageAnalyze", branch.kernel].includes(name));
+          self.postMessage(
+            {
+              id,
+              ok: true,
+              result: {
+                rgbaBuffer: gpuRes.rgba.buffer,
+                width: gpuRes.width,
+                height: gpuRes.height,
+                timings,
+                nodeStats,
+                skippedNodes,
+                outputMeta: { metadata: { ...telemetry, route_branch: branch.route } },
+                timeline,
+                dot: "",
+                steps: 3,
+                engineLabel: "LMFlow-AI · " + epText(true, lang),
+                ep: epText(true, lang),
+                postBackend: "webgpu",
+                abiVersion: meta.lmflowAbiVersion,
+              },
+            },
+            [gpuRes.rgba.buffer],
+          );
+          return;
+        } catch (gpuErr) {
+          console.warn("[studio-worker] WebGPU color compute failed, falling back to CPU:", gpuErr);
+        }
+      }
+
       let outRgba, outW, outH, outDot, outDiagDot, outSteps, stats, timings, outputMeta;
       const res = run_rgba_graph(msg.yaml, rgba, msg.width, msg.height);
       try {
-        outRgba = new Uint8Array(res.rgba);
+        outRgba = res.rgba;
         outW = res.width;
         outH = res.height;
         outDot = res.dot;
@@ -841,7 +1093,7 @@ self.onmessage = async (event) => {
     if (type === "run_feedback") {
       const meta = await ensureWasm();
       await ensurePipelineKernels(msg.slug);
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
       const iterations = Math.max(1, Math.min(20, Number(msg.iterations || 6)));
 
       let outRgba, outW, outH, outDot, outDiagDot, outSteps, stats, timings, outputMeta;
@@ -854,7 +1106,7 @@ self.onmessage = async (event) => {
         }
         const res = feedbackSession.step(rgba, msg.width, msg.height);
         try {
-          outRgba = new Uint8Array(res.rgba);
+          outRgba = res.rgba;
           outW = res.width;
           outH = res.height;
           outDot = res.dot;
@@ -878,7 +1130,7 @@ self.onmessage = async (event) => {
         });
         const res = run_feedback_graph(msg.yaml, rgba, msg.width, msg.height, iterations);
         try {
-          outRgba = new Uint8Array(res.rgba);
+          outRgba = res.rgba;
           outW = res.width;
           outH = res.height;
           outDot = res.dot;
@@ -931,7 +1183,7 @@ self.onmessage = async (event) => {
     if (type === "run_custom_yaml") {
       const meta = await ensureWasm();
       await ensurePipelineKernels(msg.slug);
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
       const yaml = String(msg.yaml || "");
       const hasBackEdges = /(^|\n)\s*back_edges\s*:/m.test(yaml);
       const iterations = Math.max(2, Math.min(14, Number(msg.iterations || 5)));
@@ -951,7 +1203,7 @@ self.onmessage = async (event) => {
         ? run_feedback_graph(yaml, rgba, msg.width, msg.height, iterations)
         : run_rgba_graph(yaml, rgba, msg.width, msg.height);
       try {
-        outRgba = new Uint8Array(res.rgba);
+        outRgba = res.rgba;
         outW = res.width;
         outH = res.height;
         outDot = res.dot;
@@ -1008,7 +1260,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_matting") {
       const meta = await ensureWasm();
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
       const modelId = msg.modelId || "modnet_q8";
       const modelSpec = AI_MODELS[modelId] || AI_MODELS.modnet_q8;
       const lbl = modelLabel(modelSpec, lang);
@@ -1018,18 +1270,24 @@ self.onmessage = async (event) => {
       const cacheHit = Boolean(cachedMatte);
 
       if (!cachedMatte) {
-        const gpuReadyForPre = await canUseWebGpu();
-        const plannedExec = getModelEffectiveBackend(modelSpec, {
-          webgpuAvailable: gpuReadyForPre,
-          webgpuInfo: { hasF16: webgpuEngine.hasF16 },
-        });
+        // Resolve the actual execution provider first: a failed WebGPU session
+        // must use CPU compact dimensions rather than GPU preprocessing sizes.
+        let sessEntry = await getOrCreateSession(
+          modelId,
+          (evt) => {
+            if (!msg.liveMode) {
+              self.postMessage({ id, progress: true, nodeId: "onnx", done: false, ...evt });
+            }
+          },
+          lang
+        );
         const dims = computeModelInputDims(
           modelSpec,
           msg.width,
           msg.height,
           msg.liveMode
             ? { shortestEdge: 256, maxEdge: 384 }
-            : { useCpuCompact: !plannedExec.isGpu }
+            : { useCpuCompact: !sessEntry.isGpu }
         );
         if (!msg.liveMode) {
           self.postMessage({
@@ -1043,17 +1301,11 @@ self.onmessage = async (event) => {
           });
         }
 
-        const preYaml = buildPreprocessYaml(modelSpec, dims.width, dims.height);
-        let preMs, inputTensorData, inputShape;
-        const preRes = run_preprocess_graph(preYaml, rgba, msg.width, msg.height);
-        try {
-          const preParsed = parseNodeStats(preRes.nodeStatsJson);
-          preMs = preParsed.timings.pre ?? 0.5;
-          inputTensorData = new Float32Array(preRes.tensor);
-          inputShape = Array.from(preRes.shape);
-        } finally {
-          preRes.free?.();
-        }
+        const prepared = await prepareModelInput(
+          modelSpec, dims, rgba, msg.width, msg.height, sessEntry,
+          msg.liveMode ? null : msg.imageKey || null
+        );
+        const { ms: preMs, inputTensorData, shape: inputShape, gpuInput: inputGpu, backend: preBackend } = prepared;
 
         if (!msg.liveMode) {
           self.postMessage({
@@ -1062,19 +1314,12 @@ self.onmessage = async (event) => {
             nodeId: "pre",
             done: true,
             ms: preMs,
-            stage: en ? `Stage 2/3 · Loading ${lbl}…` : `Stage 2/3 · 加载 ${lbl}…`,
+            backend: preBackend,
+            stage: en
+              ? `Stage 2/3 · Running ${lbl} inference (${epText(sessEntry.isGpu, lang)})…`
+              : `Stage 2/3 · 正在运行 ${lbl} 抠像推理 (${epText(sessEntry.isGpu, lang)})…`,
           });
         }
-
-        let sessEntry = await getOrCreateSession(
-          modelId,
-          (evt) => {
-            if (!msg.liveMode) {
-              self.postMessage({ id, progress: true, nodeId: "onnx", done: false, ...evt });
-            }
-          },
-          lang
-        );
 
         if (!msg.liveMode) {
           self.postMessage({
@@ -1094,7 +1339,9 @@ self.onmessage = async (event) => {
           sessEntry,
           inputTensorData,
           inputShape,
-          lang
+          lang,
+          inputGpu,
+          () => runCpuModelInput(modelSpec, dims, rgba, msg.width, msg.height)
         );
         sessEntry = runOut.sessEntry;
 
@@ -1132,6 +1379,7 @@ self.onmessage = async (event) => {
           matteH,
           matteMinMax,
           preMs,
+          preBackend,
           onnxMs: runOut.ms,
           isGpu: sessEntry.isGpu,
           inputDims: [dims.width, dims.height],
@@ -1194,6 +1442,7 @@ self.onmessage = async (event) => {
               autoNormalize: Boolean(modelSpec.autoNormalize),
               matteMinMax: cachedMatte.matteMinMax,
               bgRgba: isCustomBg ? bgRgba : null,
+              readAlpha: msg.readAlpha !== false,
             }
           );
           outRgba = gpuPost.rgba;
@@ -1232,8 +1481,8 @@ self.onmessage = async (event) => {
               cachedMatte.matteH
             );
         try {
-          outRgba = new Uint8Array(postRes.rgba);
-          outAlpha = postRes.alpha ? new Uint8Array(postRes.alpha) : null;
+          outRgba = postRes.rgba;
+          outAlpha = postRes.alpha ? postRes.alpha : null;
           postParsed = parseNodeStats(postRes.nodeStatsJson);
           postDot = postRes.dot;
           postSteps = postRes.steps;
@@ -1293,7 +1542,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_depth") {
       const meta = await ensureWasm();
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
       const modelId = msg.modelId || "depth_v2_int8";
       const modelSpec = AI_MODELS[modelId] || AI_MODELS.depth_v2_int8;
       const lbl = modelLabel(modelSpec, lang);
@@ -1303,18 +1552,22 @@ self.onmessage = async (event) => {
       const cacheHit = Boolean(cachedDepth);
 
       if (!cachedDepth) {
-        const gpuReadyForPre = await canUseWebGpu();
-        const plannedExec = getModelEffectiveBackend(modelSpec, {
-          webgpuAvailable: gpuReadyForPre,
-          webgpuInfo: { hasF16: webgpuEngine.hasF16 },
-        });
+        let sessEntry = await getOrCreateSession(
+          modelId,
+          (evt) => {
+            if (!msg.liveMode) {
+              self.postMessage({ id, progress: true, nodeId: "onnx", done: false, ...evt });
+            }
+          },
+          lang
+        );
         const dims = computeModelInputDims(
           modelSpec,
           msg.width,
           msg.height,
           msg.liveMode
             ? { shortestEdge: 224, maxEdge: 294 }
-            : { useCpuCompact: !plannedExec.isGpu }
+            : { useCpuCompact: !sessEntry.isGpu }
         );
         if (!msg.liveMode) {
           self.postMessage({
@@ -1327,17 +1580,12 @@ self.onmessage = async (event) => {
               : `Stage 1/3 · LMFlow-AI 深度预处理 (${dims.width}×${dims.height})…`,
           });
         }
-        const preYaml = buildPreprocessYaml(modelSpec, dims.width, dims.height);
-        let preMs, inputTensorData, inputShape;
-        const preRes = run_preprocess_graph(preYaml, rgba, msg.width, msg.height);
-        try {
-          const preParsed = parseNodeStats(preRes.nodeStatsJson);
-          preMs = preParsed.timings.pre ?? 0.5;
-          inputTensorData = new Float32Array(preRes.tensor);
-          inputShape = Array.from(preRes.shape);
-        } finally {
-          preRes.free?.();
-        }
+
+        const prepared = await prepareModelInput(
+          modelSpec, dims, rgba, msg.width, msg.height, sessEntry,
+          msg.liveMode ? null : msg.imageKey || null
+        );
+        const { ms: preMs, inputTensorData, shape: inputShape, gpuInput: inputGpu, backend: preBackend } = prepared;
 
         if (!msg.liveMode) {
           self.postMessage({
@@ -1346,19 +1594,12 @@ self.onmessage = async (event) => {
             nodeId: "pre",
             done: true,
             ms: preMs,
-            stage: en ? `Stage 2/3 · Loading ${lbl}…` : `Stage 2/3 · 加载 ${lbl}…`,
+            backend: preBackend,
+            stage: en
+              ? `Stage 2/3 · Estimating monocular depth (${epText(sessEntry.isGpu, lang)})…`
+              : `Stage 2/3 · 正在运行 ${lbl} 单目深度估计 (${epText(sessEntry.isGpu, lang)})…`,
           });
         }
-
-        let sessEntry = await getOrCreateSession(
-          modelId,
-          (evt) => {
-            if (!msg.liveMode) {
-              self.postMessage({ id, progress: true, nodeId: "onnx", done: false, ...evt });
-            }
-          },
-          lang
-        );
 
         if (!msg.liveMode) {
           self.postMessage({
@@ -1378,7 +1619,9 @@ self.onmessage = async (event) => {
           sessEntry,
           inputTensorData,
           inputShape,
-          lang
+          lang,
+          inputGpu,
+          () => runCpuModelInput(modelSpec, dims, rgba, msg.width, msg.height)
         );
         sessEntry = runOut.sessEntry;
 
@@ -1402,6 +1645,7 @@ self.onmessage = async (event) => {
           depthH,
           depthMinMax,
           preMs,
+          preBackend,
           onnxMs: runOut.ms,
           isGpu: sessEntry.isGpu,
           inputDims: [dims.width, dims.height],
@@ -1454,6 +1698,7 @@ self.onmessage = async (event) => {
               imageKey: msg.liveMode ? null : msg.imageKey,
               depthCacheKey: cacheKey,
               depthMinMax: cachedDepth.depthMinMax,
+              readAlpha: msg.readAlpha !== false,
             }
           );
           outRgba = gpuPost.rgba;
@@ -1477,8 +1722,8 @@ self.onmessage = async (event) => {
           cachedDepth.depthH
         );
         try {
-          outRgba = new Uint8Array(postRes.rgba);
-          outDepthU8 = postRes.alpha ? new Uint8Array(postRes.alpha) : null;
+          outRgba = postRes.rgba;
+          outDepthU8 = postRes.alpha ? postRes.alpha : null;
           postParsed = parseNodeStats(postRes.nodeStatsJson);
           postDot = postRes.dot;
           postSteps = postRes.steps;
@@ -1534,7 +1779,7 @@ self.onmessage = async (event) => {
 
     if (type === "run_superres") {
       const meta = await ensureWasm();
-      const rgba = new Uint8Array(msg.rgbaBuffer);
+      const rgba = await materializeRgbaMessage(msg);
       const srcW = msg.width;
       const srcH = msg.height;
       const modelId = msg.modelId || "clear_reality_x4";
@@ -1720,7 +1965,7 @@ self.onmessage = async (event) => {
         cachedSr.out4H
       );
       try {
-        outRgba = new Uint8Array(postRes.rgba);
+        outRgba = postRes.rgba;
         postParsed = parseNodeStats(postRes.nodeStatsJson);
         postW = postRes.width;
         postH = postRes.height;
@@ -1792,7 +2037,7 @@ self.onmessage = async (event) => {
       const sampleCount = Math.floor(pcm.length / channels);
       const res = run_audio_graph(msg.yaml, pcm, channels, sampleCount, sampleRate);
       try {
-        outPcm = new Float32Array(res.pcm);
+        outPcm = res.pcm;
         outCh = res.channels;
         outSr = res.sampleRate;
         outDot = res.dot || "";
@@ -1856,7 +2101,7 @@ self.onmessage = async (event) => {
             const chunkSamples = Math.floor(inPcm.length / ch);
             const res = audioSession.step(inPcm, ch, chunkSamples, sr);
             try {
-              outPcm = new Float32Array(res.pcm);
+              outPcm = res.pcm;
               outputMeta = safeParseJsonObj(res.outputMetaJson);
               outDot = res.dot || "";
               outDiagDot = res.diagDot || "";
@@ -1970,7 +2215,7 @@ self.onmessage = async (event) => {
       const chunkSamples = Math.floor(inPcm.length / ch);
       const res = audioSession.step(inPcm, ch, chunkSamples, sr);
       try {
-        outPcm = new Float32Array(res.pcm);
+        outPcm = res.pcm;
         outCh = res.channels;
         outSr = res.sampleRate;
         outDot = res.dot || "";

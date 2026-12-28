@@ -21,83 +21,124 @@ use crate::buffer::{
 };
 
 /// Fast O(1)-per-pixel cache-friendly row-major separable box mean filter over `w x h`.
-pub(crate) fn box_mean(src: &[f32], w: usize, h: usize, radius: usize, tmp: &mut [f32], dst: &mut [f32]) {
+///
+/// Uses f32 sliding sums instead of an f64 prefix array. The filter inputs used by
+/// Studio are normalized image values, so f32 precision is ample and the hot loops
+/// can be auto-vectorized with WASM SIMD128.
+pub(crate) fn box_mean(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
+    box_mean_interleaved::<1>(src, w, h, radius, tmp, dst);
+}
+
+/// Interleaved multi-channel box mean. Keeping RGB(A) together turns the former
+/// 3–6 full-resolution scalar passes into one cache-friendly pass per blur.
+pub(crate) fn box_mean_3ch(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
+    box_mean_interleaved::<3>(src, w, h, radius, tmp, dst);
+}
+
+pub(crate) fn box_mean_4ch(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
+    box_mean_interleaved::<4>(src, w, h, radius, tmp, dst);
+}
+
+#[inline]
+fn box_mean_interleaved<const C: usize>(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
     if radius == 0 || w == 0 || h == 0 {
         dst.copy_from_slice(src);
         return;
     }
     let r = radius;
+    let row_len = w * C;
 
-    // Horizontal sliding sum: src -> tmp (100% sequential row access)
-    let mut prefix = vec![0.0f64; w + 1];
-    let full_w = (2 * r + 1).min(w);
-    let inv_full_w = 1.0 / full_w as f64;
-    let left_end = r.min(w);
-    let right_start = w.saturating_sub(r);
-
+    // Horizontal sliding sum: src -> tmp. Both source and destination stay row-major.
     for y in 0..h {
-        let row = &src[y * w..(y + 1) * w];
-        let out_row = &mut tmp[y * w..(y + 1) * w];
-        let mut acc = 0.0f64;
-        prefix[0] = 0.0;
-        for x in 0..w {
-            acc += row[x] as f64;
-            prefix[x + 1] = acc;
+        let row = &src[y * row_len..(y + 1) * row_len];
+        let out_row = &mut tmp[y * row_len..(y + 1) * row_len];
+        let mut sum = [0.0f32; C];
+        for x in 0..=r.min(w - 1) {
+            let p = x * C;
+            for c in 0..C {
+                sum[c] += row[p + c];
+            }
         }
-        if left_end < right_start {
-            for x in 0..left_end {
-                let x1 = (x + r + 1).min(w);
-                out_row[x] = (prefix[x1] / x1 as f64) as f32;
+        for x in 0..w {
+            let x0 = x.saturating_sub(r);
+            let x1 = (x + r + 1).min(w);
+            let inv = 1.0 / (x1 - x0) as f32;
+            let p = x * C;
+            for c in 0..C {
+                out_row[p + c] = sum[c] * inv;
             }
-            for x in left_end..right_start {
-                out_row[x] = ((prefix[x + r + 1] - prefix[x - r]) * inv_full_w) as f32;
+            let add = x + r + 1;
+            if add < w {
+                let ap = add * C;
+                for c in 0..C {
+                    sum[c] += row[ap + c];
+                }
             }
-            for x in right_start..w {
-                let x0 = x.saturating_sub(r);
-                out_row[x] = ((prefix[w] - prefix[x0]) / (w - x0) as f64) as f32;
-            }
-        } else {
-            for x in 0..w {
-                let x0 = x.saturating_sub(r);
-                let x1 = (x + r + 1).min(w);
-                out_row[x] = ((prefix[x1] - prefix[x0]) / (x1 - x0) as f64) as f32;
+            if x >= r {
+                let sp = x0 * C;
+                for c in 0..C {
+                    sum[c] -= row[sp + c];
+                }
             }
         }
     }
 
-    // Vertical row-major sliding sum: tmp -> dst (zero column-stride cache misses)
-    let mut col_sum = vec![0.0f64; w];
-    let init_end = (r + 1).min(h);
-    for y in 0..init_end {
-        let row = &tmp[y * w..(y + 1) * w];
-        for x in 0..w {
-            col_sum[x] += row[x] as f64;
+    // Vertical sliding sum: tmp -> dst. The inner x loop is contiguous and SIMD-friendly.
+    let mut col_sum = vec![0.0f32; row_len];
+    for y in 0..=r.min(h - 1) {
+        let row = &tmp[y * row_len..(y + 1) * row_len];
+        for (acc, &v) in col_sum.iter_mut().zip(row.iter()) {
+            *acc += v;
         }
     }
-
     for y in 0..h {
-        if y > 0 {
-            let add_y = y + r;
-            if add_y < h {
-                let add_row = &tmp[add_y * w..(add_y + 1) * w];
-                for x in 0..w {
-                    col_sum[x] += add_row[x] as f64;
-                }
-            }
-            if y > r {
-                let sub_y = y - r - 1;
-                let sub_row = &tmp[sub_y * w..(sub_y + 1) * w];
-                for x in 0..w {
-                    col_sum[x] -= sub_row[x] as f64;
-                }
-            }
-        }
         let y0 = y.saturating_sub(r);
         let y1 = (y + r + 1).min(h);
-        let inv_count = 1.0 / (y1 - y0) as f64;
-        let out_row = &mut dst[y * w..(y + 1) * w];
-        for x in 0..w {
-            out_row[x] = (col_sum[x] * inv_count) as f32;
+        let inv = 1.0 / (y1 - y0) as f32;
+        let out_row = &mut dst[y * row_len..(y + 1) * row_len];
+        for (dst_v, &acc) in out_row.iter_mut().zip(col_sum.iter()) {
+            *dst_v = acc * inv;
+        }
+        let add = y + r + 1;
+        if add < h {
+            let add_row = &tmp[add * row_len..(add + 1) * row_len];
+            for (acc, &v) in col_sum.iter_mut().zip(add_row.iter()) {
+                *acc += v;
+            }
+        }
+        if y >= r {
+            let sub_row = &tmp[y0 * row_len..(y0 + 1) * row_len];
+            for (acc, &v) in col_sum.iter_mut().zip(sub_row.iter()) {
+                *acc -= v;
+            }
         }
     }
 }
@@ -307,8 +348,8 @@ impl Kernel for StudioMatteUpsample {
                 let v10 = matte[y0 * mw + x1];
                 let v01 = matte[y1 * mw + x0];
                 let v11 = matte[y1 * mw + x1];
-                let mut v = (v00 * (1.0 - wx) + v10 * wx) * (1.0 - wy)
-                    + (v01 * (1.0 - wx) + v11 * wx) * wy;
+                let mut v =
+                    (v00 * (1.0 - wx) + v10 * wx) * (1.0 - wy) + (v01 * (1.0 - wx) + v11 * wx) * wy;
                 v = v.clamp(0.0, 1.0);
                 if (self.gamma - 1.0).abs() > 1e-3 {
                     v = v.powf(self.gamma);
@@ -436,35 +477,26 @@ fn blur_rgba_bokeh(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
         return src.to_vec();
     }
     let n = w * h;
-    let mut r_ch = vec![0.0f32; n];
-    let mut g_ch = vec![0.0f32; n];
-    let mut b_ch = vec![0.0f32; n];
-    for i in 0..n {
-        let p = i * 4;
-        r_ch[i] = src[p] as f32;
-        g_ch[i] = src[p + 1] as f32;
-        b_ch[i] = src[p + 2] as f32;
+    let mut rgba_f = vec![0.0f32; n * 4];
+    for (dst, px) in rgba_f.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        dst[0] = px[0] as f32;
+        dst[1] = px[1] as f32;
+        dst[2] = px[2] as f32;
+        dst[3] = 0.0;
     }
+    let mut tmp = vec![0.0f32; n * 4];
+    let mut mid = vec![0.0f32; n * 4];
 
-    let mut tmp = vec![0.0f32; n];
-    let mut r2 = vec![0.0f32; n];
-    let mut g2 = vec![0.0f32; n];
-    let mut b2 = vec![0.0f32; n];
-
-    // Two box-blur passes closely approximate a smooth Gaussian bokeh kernel in O(1)/px.
-    box_mean(&r_ch, w, h, radius, &mut tmp, &mut r2);
-    box_mean(&r2, w, h, radius, &mut tmp, &mut r_ch);
-    box_mean(&g_ch, w, h, radius, &mut tmp, &mut g2);
-    box_mean(&g2, w, h, radius, &mut tmp, &mut g_ch);
-    box_mean(&b_ch, w, h, radius, &mut tmp, &mut b2);
-    box_mean(&b2, w, h, radius, &mut tmp, &mut b_ch);
+    // Two interleaved box-blur passes approximate a smooth Gaussian bokeh kernel in O(1)/px.
+    box_mean_4ch(&rgba_f, w, h, radius, &mut tmp, &mut mid);
+    box_mean_4ch(&mid, w, h, radius, &mut tmp, &mut rgba_f);
 
     let mut out = vec![255u8; n * 4];
     for i in 0..n {
         let p = i * 4;
-        out[p] = clamp_u8(r_ch[i]);
-        out[p + 1] = clamp_u8(g_ch[i]);
-        out[p + 2] = clamp_u8(b_ch[i]);
+        out[p] = clamp_u8(rgba_f[p]);
+        out[p + 1] = clamp_u8(rgba_f[p + 1]);
+        out[p + 2] = clamp_u8(rgba_f[p + 2]);
         out[p + 3] = 255;
     }
     out
@@ -473,39 +505,30 @@ fn blur_rgba_bokeh(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
 /// Foreground color decontamination along semi-transparent hair fringe.
 fn decontaminate_foreground(rgba: &[u8], alpha_u8: &[u8], w: usize, h: usize) -> Vec<u8> {
     let n = w * h;
-    let mut wr = vec![0.0f32; n];
-    let mut wg = vec![0.0f32; n];
-    let mut wb = vec![0.0f32; n];
-    let mut wa = vec![0.0f32; n];
+    let mut weighted = vec![0.0f32; n * 4];
     for i in 0..n {
         let a = alpha_u8[i] as f32 / 255.0;
         let weight = a * a;
         let p = i * 4;
-        wr[i] = rgba[p] as f32 * weight;
-        wg[i] = rgba[p + 1] as f32 * weight;
-        wb[i] = rgba[p + 2] as f32 * weight;
-        wa[i] = weight;
+        weighted[p] = rgba[p] as f32 * weight;
+        weighted[p + 1] = rgba[p + 1] as f32 * weight;
+        weighted[p + 2] = rgba[p + 2] as f32 * weight;
+        weighted[p + 3] = weight;
     }
-    let mut tmp = vec![0.0f32; n];
-    let mut mr = vec![0.0f32; n];
-    let mut mg = vec![0.0f32; n];
-    let mut mb = vec![0.0f32; n];
-    let mut ma = vec![0.0f32; n];
-    let rad = 5usize;
-    box_mean(&wr, w, h, rad, &mut tmp, &mut mr);
-    box_mean(&wg, w, h, rad, &mut tmp, &mut mg);
-    box_mean(&wb, w, h, rad, &mut tmp, &mut mb);
-    box_mean(&wa, w, h, rad, &mut tmp, &mut ma);
+    let mut tmp = vec![0.0f32; n * 4];
+    let mut mean = vec![0.0f32; n * 4];
+    box_mean_4ch(&weighted, w, h, 5, &mut tmp, &mut mean);
 
     let mut cleaned = rgba.to_vec();
     for i in 0..n {
         let a = alpha_u8[i] as f32 / 255.0;
-        if a > 0.02 && a < 0.92 && ma[i] > 1e-4 {
-            let est_r = (mr[i] / ma[i]).clamp(0.0, 255.0);
-            let est_g = (mg[i] / ma[i]).clamp(0.0, 255.0);
-            let est_b = (mb[i] / ma[i]).clamp(0.0, 255.0);
+        let p = i * 4;
+        let ma = mean[p + 3];
+        if a > 0.02 && a < 0.92 && ma > 1e-4 {
+            let est_r = (mean[p] / ma).clamp(0.0, 255.0);
+            let est_g = (mean[p + 1] / ma).clamp(0.0, 255.0);
+            let est_b = (mean[p + 2] / ma).clamp(0.0, 255.0);
             let t = (1.0 - a) * 0.72;
-            let p = i * 4;
             cleaned[p] = clamp_u8(rgba[p] as f32 * (1.0 - t) + est_r * t);
             cleaned[p + 1] = clamp_u8(rgba[p + 1] as f32 * (1.0 - t) + est_g * t);
             cleaned[p + 2] = clamp_u8(rgba[p + 2] as f32 * (1.0 - t) + est_b * t);
@@ -650,8 +673,16 @@ impl Kernel for StudioMatteCompose {
 
     fn initialize(&mut self, cc: &mut KernelCtx) -> Result<()> {
         self.bg_mode = cc.option_str("bg_mode", "transparent").to_lowercase();
-        let default_c1 = if self.bg_mode == "gradient" { "#312e81" } else { "#ffffff" };
-        let default_c2 = if self.bg_mode == "gradient" { "#0ea5e9" } else { "#0f172a" };
+        let default_c1 = if self.bg_mode == "gradient" {
+            "#312e81"
+        } else {
+            "#ffffff"
+        };
+        let default_c2 = if self.bg_mode == "gradient" {
+            "#0ea5e9"
+        } else {
+            "#0f172a"
+        };
         self.bg_rgb = parse_hex_rgb(cc.option_str("bg_color", default_c1), [49, 46, 129]);
         self.bg_rgb_2 = parse_hex_rgb(cc.option_str("bg_color_2", default_c2), [14, 165, 233]);
         self.blur_radius = cc.option_i64("blur_radius", 14).clamp(2, 48) as usize;
@@ -832,7 +863,8 @@ impl Kernel for StudioSilhouetteCompose {
 
                 match self.bg_mode.as_str() {
                     "solid" => {
-                        out[p] = clamp_u8(self.fg_rgb[0] as f32 * a + self.bg_rgb[0] as f32 * inv_a);
+                        out[p] =
+                            clamp_u8(self.fg_rgb[0] as f32 * a + self.bg_rgb[0] as f32 * inv_a);
                         out[p + 1] =
                             clamp_u8(self.fg_rgb[1] as f32 * a + self.bg_rgb[1] as f32 * inv_a);
                         out[p + 2] =

@@ -33,16 +33,37 @@ fi
 
 WASM_OPT="$(find_tool wasm-opt || true)"
 
-echo "[studio-wasm] Building release wasm32 binary..."
-cargo build --manifest-path crates/studio-wasm/Cargo.toml --release --target "$WASM_TARGET"
+WASM_SIMD_ENABLED=1
+if [[ "${STUDIO_DISABLE_SIMD:-0}" == "1" ]]; then
+  WASM_SIMD_ENABLED=0
+fi
+
+BUILD_RUSTFLAGS="${RUSTFLAGS:-}"
+if [[ "$WASM_SIMD_ENABLED" == "1" ]]; then
+  BUILD_RUSTFLAGS="${BUILD_RUSTFLAGS} -C target-feature=+simd128"
+  echo "[studio-wasm] Building release wasm32 binary (opt-level=3 + simd128)..."
+else
+  echo "[studio-wasm] Building release wasm32 binary (scalar fallback)..."
+fi
+RUSTFLAGS="$BUILD_RUSTFLAGS" cargo build --manifest-path crates/studio-wasm/Cargo.toml --release --target "$WASM_TARGET"
 
 mkdir -p "$OUT_WEB"
 echo "[studio-wasm] Generating web ESM bindings -> $OUT_WEB"
 "$WASM_BINDGEN" --target web --out-dir "$OUT_WEB" --out-name lmflow_studio_wasm "$WASM_BIN"
 
 if [[ -n "$WASM_OPT" && "${STUDIO_SKIP_OPT:-0}" != "1" ]]; then
-  echo "[studio-wasm] Running wasm-opt -Oz..."
-  "$WASM_OPT" -Oz     --enable-bulk-memory     --enable-nontrapping-float-to-int     --enable-sign-ext     --enable-mutable-globals     "$OUT_WEB/lmflow_studio_wasm_bg.wasm"     -o "$OUT_WEB/lmflow_studio_wasm_bg.wasm"
+  OPT_ARGS=(
+    -O3
+    --enable-bulk-memory
+    --enable-nontrapping-float-to-int
+    --enable-sign-ext
+    --enable-mutable-globals
+  )
+  if [[ "$WASM_SIMD_ENABLED" == "1" ]]; then
+    OPT_ARGS+=(--enable-simd)
+  fi
+  echo "[studio-wasm] Running wasm-opt ${OPT_ARGS[0]} (simd=$WASM_SIMD_ENABLED)..."
+  "$WASM_OPT" "${OPT_ARGS[@]}"     "$OUT_WEB/lmflow_studio_wasm_bg.wasm"     -o "$OUT_WEB/lmflow_studio_wasm_bg.wasm"
 fi
 
 RAW_SIZE="$(wc -c < "$OUT_WEB/lmflow_studio_wasm_bg.wasm")"

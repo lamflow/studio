@@ -12,7 +12,9 @@ mod matting;
 mod pixelate;
 mod superres;
 
-pub use js_kernel::{list_js_kernels, list_registered_kernels, register_js_kernel, StudioJsContext};
+pub use js_kernel::{
+    list_js_kernels, list_registered_kernels, register_js_kernel, StudioJsContext,
+};
 
 use std::collections::HashMap;
 use std::sync::Once;
@@ -83,7 +85,10 @@ fn prepare_wasm_config(yaml: &str) -> lmflow::Result<GraphConfig> {
             need_auto = true;
             node.executor = AUTO_DELEGATING_EXECUTOR.to_string();
         } else {
-            let et = exec_types.get(&node.executor).map(String::as_str).unwrap_or("");
+            let et = exec_types
+                .get(&node.executor)
+                .map(String::as_str)
+                .unwrap_or("");
             if et != "DelegatingExecutor" {
                 return Err(Error::Unsupported(format!(
                     "node `{}` uses non-WASM executor `{}` (use DelegatingExecutor)",
@@ -266,9 +271,9 @@ fn run_preprocess_graph_inner(
         return Err(Error::Kernel(err));
     }
 
-    let out_pkt = out
-        .try_next()
-        .ok_or_else(|| Error::Kernel("preprocess graph produced no packet on port `tensor`".into()))?;
+    let out_pkt = out.try_next().ok_or_else(|| {
+        Error::Kernel("preprocess graph produced no packet on port `tensor`".into())
+    })?;
     let (dims, values) = read_f32_tensor(&out_pkt)?;
     let telemetry = collect_telemetry(&graph, steps);
     Ok((values, dims, telemetry))
@@ -301,9 +306,9 @@ fn run_postprocess_graph_inner(
         return Err(Error::Kernel(err));
     }
 
-    let out_pkt = out
-        .try_next()
-        .ok_or_else(|| Error::Kernel("postprocess graph produced no packet on port `out`".into()))?;
+    let out_pkt = out.try_next().ok_or_else(|| {
+        Error::Kernel("postprocess graph produced no packet on port `out`".into())
+    })?;
     let (ow, oh, bytes) = read_rgba(&out_pkt)?;
     let alpha_bytes = alpha_poller.and_then(|p| {
         p.try_next()
@@ -346,9 +351,9 @@ fn run_postprocess_with_bg_graph_inner(
         return Err(Error::Kernel(err));
     }
 
-    let out_pkt = out
-        .try_next()
-        .ok_or_else(|| Error::Kernel("postprocess-bg graph produced no packet on port `out`".into()))?;
+    let out_pkt = out.try_next().ok_or_else(|| {
+        Error::Kernel("postprocess-bg graph produced no packet on port `out`".into())
+    })?;
     let (ow, oh, bytes) = read_rgba(&out_pkt)?;
     let alpha_bytes = alpha_poller.and_then(|p| {
         p.try_next()
@@ -457,7 +462,11 @@ pub fn run_rgba_graph(
     let arr = Uint8Array::from(out_bytes.as_slice());
     Reflect::set(&res, &JsValue::from_str("rgba"), &arr)?;
     Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-    Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("height"),
+        &JsValue::from(oh as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -508,7 +517,11 @@ pub fn run_feedback_graph(
     let arr = Uint8Array::from(out_bytes.as_slice());
     Reflect::set(&res, &JsValue::from_str("rgba"), &arr)?;
     Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-    Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("height"),
+        &JsValue::from(oh as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -572,7 +585,11 @@ impl FeedbackGraphSession {
         let pkt = make_rgba(width as usize, height as usize, rgba)
             .map_err(map_err)?
             .at(ts);
-        self.graph.input("rgba").map_err(map_err)?.send(pkt).map_err(map_err)?;
+        self.graph
+            .input("rgba")
+            .map_err(map_err)?
+            .send(pkt)
+            .map_err(map_err)?;
         let steps = pump_to_completion(&self.graph);
         if let Some(err) = self.graph.last_error() {
             return Err(map_err(Error::Kernel(err)));
@@ -582,7 +599,9 @@ impl FeedbackGraphSession {
             last_pkt = Some(p);
         }
         let out_pkt = last_pkt.ok_or_else(|| {
-            map_err(Error::Kernel("live feedback session produced no packet on `out`".into()))
+            map_err(Error::Kernel(
+                "live feedback session produced no packet on `out`".into(),
+            ))
         })?;
         let (ow, oh, bytes) = read_rgba(&out_pkt).map_err(map_err)?;
         let telemetry = collect_telemetry_with_meta(&self.graph, steps, Some(out_pkt.metadata()));
@@ -591,7 +610,11 @@ impl FeedbackGraphSession {
         let arr = Uint8Array::from(bytes);
         Reflect::set(&res, &JsValue::from_str("rgba"), &arr)?;
         Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-        Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("height"),
+            &JsValue::from(oh as u32),
+        )?;
         Reflect::set(
             &res,
             &JsValue::from_str("nodeStatsJson"),
@@ -683,7 +706,11 @@ pub fn run_postprocess_graph(
         Reflect::set(&res, &JsValue::from_str("alpha"), &alpha_arr)?;
     }
     Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-    Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("height"),
+        &JsValue::from(oh as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -739,7 +766,11 @@ pub fn run_postprocess_with_bg_graph(
         Reflect::set(&res, &JsValue::from_str("alpha"), &alpha_arr)?;
     }
     Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-    Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("height"),
+        &JsValue::from(oh as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -784,7 +815,11 @@ pub fn run_dual_rgba_graph(
     let arr = Uint8Array::from(out_bytes.as_slice());
     Reflect::set(&res, &JsValue::from_str("rgba"), &arr)?;
     Reflect::set(&res, &JsValue::from_str("width"), &JsValue::from(ow as u32))?;
-    Reflect::set(&res, &JsValue::from_str("height"), &JsValue::from(oh as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("height"),
+        &JsValue::from(oh as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -812,25 +847,28 @@ pub fn run_audio_graph(
     samples: u32,
     sample_rate: u32,
 ) -> std::result::Result<JsValue, JsValue> {
-    let (out_pcm, out_ch, out_samples, out_sr, telemetry) = run_audio_graph_inner(
-        yaml,
-        pcm,
-        channels as usize,
-        samples as usize,
-        sample_rate,
-    )
-    .map_err(map_err)?;
+    let (out_pcm, out_ch, out_samples, out_sr, telemetry) =
+        run_audio_graph_inner(yaml, pcm, channels as usize, samples as usize, sample_rate)
+            .map_err(map_err)?;
 
     let res = Object::new();
     let arr = Float32Array::from(out_pcm.as_slice());
     Reflect::set(&res, &JsValue::from_str("pcm"), &arr)?;
-    Reflect::set(&res, &JsValue::from_str("channels"), &JsValue::from(out_ch as u32))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("channels"),
+        &JsValue::from(out_ch as u32),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("samples"),
         &JsValue::from(out_samples as u32),
     )?;
-    Reflect::set(&res, &JsValue::from_str("sampleRate"), &JsValue::from(out_sr))?;
+    Reflect::set(
+        &res,
+        &JsValue::from_str("sampleRate"),
+        &JsValue::from(out_sr),
+    )?;
     Reflect::set(
         &res,
         &JsValue::from_str("nodeStatsJson"),
@@ -937,13 +975,21 @@ impl AudioGraphSession {
         let res = Object::new();
         let arr = Float32Array::from(out_pcm.as_slice());
         Reflect::set(&res, &JsValue::from_str("pcm"), &arr)?;
-        Reflect::set(&res, &JsValue::from_str("channels"), &JsValue::from(out_ch as u32))?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("channels"),
+            &JsValue::from(out_ch as u32),
+        )?;
         Reflect::set(
             &res,
             &JsValue::from_str("samples"),
             &JsValue::from(out_samples as u32),
         )?;
-        Reflect::set(&res, &JsValue::from_str("sampleRate"), &JsValue::from(out_sr))?;
+        Reflect::set(
+            &res,
+            &JsValue::from_str("sampleRate"),
+            &JsValue::from(out_sr),
+        )?;
         Reflect::set(
             &res,
             &JsValue::from_str("nodeStatsJson"),
@@ -1085,7 +1131,10 @@ output_ports: [out]
             .chunks_exact(4)
             .filter(|px| px[0] < 45 && px[1] < 45 && px[2] < 50)
             .count();
-        assert!(dark_pixels > 20, "expected visible cartoon ink boundary, got {dark_pixels}");
+        assert!(
+            dark_pixels > 20,
+            "expected visible cartoon ink boundary, got {dark_pixels}"
+        );
     }
 
     #[test]
@@ -1155,8 +1204,14 @@ output_ports: [out]
         // Center is foreground opaque, corner is transparent
         let center_a = mat_out[((h / 2) * w + (w / 2)) * 4 + 3];
         let corner_a = mat_out[3];
-        assert!(center_a > 230, "expected opaque foreground center, got {center_a}");
-        assert!(corner_a < 25, "expected transparent background corner, got {corner_a}");
+        assert!(
+            center_a > 230,
+            "expected opaque foreground center, got {center_a}"
+        );
+        assert!(
+            corner_a < 25,
+            "expected transparent background corner, got {corner_a}"
+        );
 
         // Hair-level silhouette shares upsample + refine and swaps only the tail node!
         let sil_yaml = r##"
@@ -1246,8 +1301,14 @@ output_ports: [out, refined_alpha]
         // Center is near (high depth), corner is far (low depth)
         let center_d = dmap[(h / 2) * w + (w / 2)];
         let corner_d = dmap[0];
-        assert!(center_d > 200, "expected near center depth > 200, got {center_d}");
-        assert!(corner_d < 60, "expected far corner depth < 60, got {corner_d}");
+        assert!(
+            center_d > 200,
+            "expected near center depth > 200, got {center_d}"
+        );
+        assert!(
+            corner_d < 60,
+            "expected far corner depth < 60, got {corner_d}"
+        );
         assert_eq!(out.len(), w * h * 4);
     }
 
@@ -1352,9 +1413,17 @@ output_ports: [out, refined_alpha]
         assert_eq!(alpha.as_ref().map(Vec::len), Some(w * h));
         assert!(tele.stats_json.contains("StudioBgImageCompose"));
         // Corner should reflect custom cyan backdrop, center should reflect warm foreground
-        assert!(out[2] > 200 && out[0] < 60, "expected cyan bg at corner, got {:?}", &out[0..4]);
+        assert!(
+            out[2] > 200 && out[0] < 60,
+            "expected cyan bg at corner, got {:?}",
+            &out[0..4]
+        );
         let c = ((h / 2) * w + (w / 2)) * 4;
-        assert!(out[c] > 180, "expected warm fg at center, got {:?}", &out[c..c + 4]);
+        assert!(
+            out[c] > 180,
+            "expected warm fg at center, got {:?}",
+            &out[c..c + 4]
+        );
     }
 
     #[test]
@@ -1416,10 +1485,21 @@ nodes:
         let (out_dark, ow, oh, tele_dark) = run_rgba_graph_inner(yaml, &dark_img, w, h).unwrap();
         assert_eq!((ow, oh), (w, h));
         assert!(out_dark[0] > dark_img[0], "expected low-light lift");
-        assert!(tele_dark.output_meta_json.contains("night_boost"), "{}", tele_dark.output_meta_json);
+        assert!(
+            tele_dark.output_meta_json.contains("night_boost"),
+            "{}",
+            tele_dark.output_meta_json
+        );
         let stats_dark: serde_json::Value = serde_json::from_str(&tele_dark.stats_json).unwrap();
         let processed_of = |stats: &serde_json::Value, name: &str| -> u64 {
-            stats.as_array().unwrap().iter().find(|n| n["nodeName"] == name).unwrap()["processed"].as_u64().unwrap()
+            stats
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["nodeName"] == name)
+                .unwrap()["processed"]
+                .as_u64()
+                .unwrap()
         };
         assert_eq!(processed_of(&stats_dark, "night_boost"), 1);
         assert_eq!(processed_of(&stats_dark, "tone_stretch"), 0);
@@ -1433,7 +1513,11 @@ nodes:
             })
             .collect();
         let (_, _, _, tele_flat) = run_rgba_graph_inner(yaml, &flat_img, w, h).unwrap();
-        assert!(tele_flat.output_meta_json.contains("tone_stretch"), "{}", tele_flat.output_meta_json);
+        assert!(
+            tele_flat.output_meta_json.contains("tone_stretch"),
+            "{}",
+            tele_flat.output_meta_json
+        );
         let stats_flat: serde_json::Value = serde_json::from_str(&tele_flat.stats_json).unwrap();
         assert_eq!(processed_of(&stats_flat, "night_boost"), 0);
         assert_eq!(processed_of(&stats_flat, "tone_stretch"), 1);
@@ -1442,7 +1526,11 @@ nodes:
         // 3) High-contrast balanced image -> unmatched -> film_grade
         let balanced_img = synthetic_rgba(w, h);
         let (_, _, _, tele_bal) = run_rgba_graph_inner(yaml, &balanced_img, w, h).unwrap();
-        assert!(tele_bal.output_meta_json.contains("film_grade"), "{}", tele_bal.output_meta_json);
+        assert!(
+            tele_bal.output_meta_json.contains("film_grade"),
+            "{}",
+            tele_bal.output_meta_json
+        );
         let stats_bal: serde_json::Value = serde_json::from_str(&tele_bal.stats_json).unwrap();
         assert_eq!(processed_of(&stats_bal, "night_boost"), 0);
         assert_eq!(processed_of(&stats_bal, "tone_stretch"), 0);
@@ -1477,10 +1565,25 @@ nodes:
         let (out, ow, oh, tele) = run_feedback_graph_inner(yaml, &rgba, w, h, 5).unwrap();
         assert_eq!((ow, oh), (w, h));
         assert_eq!(out.len(), w * h * 4);
-        assert!(tele.output_meta_json.contains("\"feedback_ticks\":5"), "{}", tele.output_meta_json);
-        assert!(tele.output_meta_json.contains("\"feedback_active\":true"), "{}", tele.output_meta_json);
-        let diff_px = out.chunks_exact(4).zip(rgba.chunks_exact(4)).filter(|(a, b)| a != b).count();
-        assert!(diff_px > 100, "expected visible feedback trail, got {diff_px} changed pixels");
+        assert!(
+            tele.output_meta_json.contains("\"feedback_ticks\":5"),
+            "{}",
+            tele.output_meta_json
+        );
+        assert!(
+            tele.output_meta_json.contains("\"feedback_active\":true"),
+            "{}",
+            tele.output_meta_json
+        );
+        let diff_px = out
+            .chunks_exact(4)
+            .zip(rgba.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            diff_px > 100,
+            "expected visible feedback trail, got {diff_px} changed pixels"
+        );
     }
 
     #[test]
@@ -1513,9 +1616,7 @@ nodes:
         }
 
         let _ = register_kernel::<TestStatefulAudioGain>("TestStatefulAudioGain");
-        let pcm: Vec<f32> = (0..256)
-            .map(|i| ((i as f32) * 0.15).sin() * 0.4)
-            .collect();
+        let pcm: Vec<f32> = (0..256).map(|i| ((i as f32) * 0.15).sin() * 0.4).collect();
         let yaml = r#"
 stats: full
 executors:
@@ -1557,4 +1658,3 @@ nodes:
         }
     }
 }
-

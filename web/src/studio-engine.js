@@ -224,6 +224,30 @@ function extractTransferableRgba(ctx, width, height) {
   return new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
 }
 
+async function prepareTransferableInput(canvas, width, height, liveMode = false) {
+  // Keep the expensive getImageData() readback off the UI thread. ImageBitmap
+  // transfer is zero-copy; the worker draws it into an OffscreenCanvas instead.
+  if (typeof createImageBitmap === "function" && typeof OffscreenCanvas !== "undefined") {
+    try {
+      const imageBitmap = await createImageBitmap(canvas, {
+        premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
+      });
+      return { rgba: null, imageBitmap, imageKey: null, transfers: [imageBitmap] };
+    } catch {
+      // Older browsers can expose ImageBitmap but reject canvas snapshots;
+      // retain the typed-array path below as a compatibility fallback.
+    }
+  }
+  const rgba = extractTransferableRgba(canvas.getContext("2d", { willReadFrequently: true }), width, height);
+  return {
+    rgba,
+    imageBitmap: null,
+    imageKey: liveMode ? null : computeImageSignature(rgba, width, height),
+    transfers: [rgba.buffer],
+  };
+}
+
 function rgbaToCanvas(rgbaBytes, width, height, targetCanvas = null) {
   const c = targetCanvas || document.createElement("canvas");
   if (c.width !== width) c.width = width;
@@ -329,13 +353,8 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       srSrcCanvas.getContext("2d", { willReadFrequently: true }).drawImage(srcCanvas, 0, 0, sw, sh);
       ownsSrCanvas = true;
     }
-    const srRgba = extractTransferableRgba(
-      srSrcCanvas.getContext("2d", { willReadFrequently: true }),
-      sw,
-      sh
-    );
+    const srInput = await prepareTransferableInput(srSrcCanvas, sw, sh);
     if (ownsSrCanvas) releaseCanvas(srSrcCanvas);
-    const srImageKey = computeImageSignature(srRgba, sw, sh);
 
     const modelId = requestedModelId;
     const scale = Number(params.scale || 2);
@@ -355,15 +374,16 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
         type: "run_superres",
         slug: ppl.slug,
         modelId,
-        imageKey: srImageKey,
+        imageKey: srInput.imageKey,
+        imageBitmap: srInput.imageBitmap,
         params,
         postYaml,
-        rgbaBuffer: srRgba.buffer,
+        rgbaBuffer: srInput.rgba ? srInput.rgba.buffer : null,
         width: sw,
         height: sh,
         lang,
       },
-      [srRgba.buffer],
+      srInput.transfers,
       onProgress
     );
 
@@ -395,9 +415,8 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
     };
   }
 
-  const srcCtx = srcCanvas.getContext("2d", { willReadFrequently: true });
-  const rgbaCopy = extractTransferableRgba(srcCtx, width, height);
-  const imageKey = liveMode ? null : computeImageSignature(rgbaCopy, width, height);
+  const input = await prepareTransferableInput(srcCanvas, width, height, liveMode);
+  const imageKey = input.imageKey;
 
   if (ppl.slug === "depth-bokeh") {
     const modelId = requestedModelId;
@@ -412,13 +431,15 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
         imageKey,
         params,
         postYaml,
-        rgbaBuffer: rgbaCopy.buffer,
+        rgbaBuffer: input.rgba ? input.rgba.buffer : null,
+        imageBitmap: input.imageBitmap,
         width,
         height,
         lang,
         liveMode,
+        readAlpha: opts.readAlpha !== false,
       },
-      [rgbaCopy.buffer],
+      input.transfers,
       onProgress
     );
 
@@ -466,13 +487,14 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
         yaml,
         params,
         iterations: Number(params.iterations ?? 6),
-        rgbaBuffer: rgbaCopy.buffer,
+        rgbaBuffer: input.rgba ? input.rgba.buffer : null,
+        imageBitmap: input.imageBitmap,
         width,
         height,
         lang,
         liveMode,
       },
-      [rgbaCopy.buffer],
+      input.transfers,
       onProgress
     );
 
@@ -505,13 +527,14 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
         yaml,
         params,
         imageKey,
-        rgbaBuffer: rgbaCopy.buffer,
+        rgbaBuffer: input.rgba ? input.rgba.buffer : null,
+        imageBitmap: input.imageBitmap,
         width,
         height,
         lang,
         liveMode,
       },
-      [rgbaCopy.buffer],
+      input.transfers,
       onProgress
     );
 
@@ -599,7 +622,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
 
   activeAiModelId = modelId;
   hasLoadedAiInWorker = true;
-  const transfers = [rgbaCopy.buffer];
+  const transfers = [...input.transfers];
   if (bgRgba) transfers.push(bgRgba.buffer);
   const res = await callWorker(
     {
@@ -609,7 +632,8 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       imageKey,
       params,
       postYaml,
-      rgbaBuffer: rgbaCopy.buffer,
+      rgbaBuffer: input.rgba ? input.rgba.buffer : null,
+      imageBitmap: input.imageBitmap,
       bgRgbaBuffer: bgRgba ? bgRgba.buffer : null,
       bgWidth: bgRgba ? width : 0,
       bgHeight: bgRgba ? height : 0,
@@ -617,6 +641,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       height,
       lang,
       liveMode,
+      readAlpha: opts.readAlpha !== false,
     },
     transfers,
     onProgress
@@ -657,8 +682,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
   const lang = opts.lang || "zh";
   const width = srcCanvas.width;
   const height = srcCanvas.height;
-  const srcCtx = srcCanvas.getContext("2d", { willReadFrequently: true });
-  const rgbaCopy = extractTransferableRgba(srcCtx, width, height);
+  const input = await prepareTransferableInput(srcCanvas, width, height, Boolean(opts.liveMode));
 
   const res = await callWorker(
     {
@@ -666,13 +690,14 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
       slug: opts.slug || null,
       yaml,
       iterations: Number(opts.iterations ?? 5),
-      rgbaBuffer: rgbaCopy.buffer,
+      rgbaBuffer: input.rgba ? input.rgba.buffer : null,
+      imageBitmap: input.imageBitmap,
       width,
       height,
       lang,
       silent: Boolean(opts.silent),
     },
-    [rgbaCopy.buffer],
+    input.transfers,
     onProgress
   );
 

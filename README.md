@@ -32,17 +32,17 @@
 | Pipeline | Direct Link | Highlights | Runtime |
 | --- | --- | --- | --- |
 | **Depth Bokeh** | [/studio/depth-bokeh](https://lmflow-ai.github.io/studio/depth-bokeh) | Depth Anything V2 + Click-to-Refocus + WebGPU 3-ring specular bokeh + Turbo Depth Map | Browser AI + WebGPU |
-| **4× Super-Resolution** | [/studio/super-res](https://lmflow-ai.github.io/studio/super-res) | Tiled ClearReality 4× (1.8 MB) / Real-ESRGAN x4v3 (4.6 MB) + Rust detail sharpen | Browser AI + WASM |
+| **4× Super-Resolution** | [/studio/super-res](https://lmflow-ai.github.io/studio/super-res) | Tiled ClearReality 4× (1.8 MB, WASM) / Real-ESRGAN x4v3 (4.6 MB, WebGPU) + Rust detail sharpen | Browser AI + WebGPU / WASM |
 | **Hair-Level Silhouette** | [/studio/silhouette](https://lmflow-ai.github.io/studio/silhouette) | MODNet / RMBG-1.4 + WebGPU Guided Filter hair alpha + gallery backdrops + Webcam | Browser AI + WebGPU |
 | **AI Portrait Matting** | [/studio/matting](https://lmflow-ai.github.io/studio/matting) | MODNet INT8 / FP16 / FP32 / RMBG-1.4 + **Custom BG image upload** + bokeh / transparent PNG | Browser AI + WebGPU |
-| **Smart Auto-Enhance** | [/studio/smart-enhance](https://lmflow-ai.github.io/studio/smart-enhance) | **LMFlow `type: route` conditional branching** — auto-routes dark / flat / normal photos with live branch telemetry | Browser WASM |
+| **Smart Auto-Enhance** | [/studio/smart-enhance](https://lmflow-ai.github.io/studio/smart-enhance) | **LMFlow `type: route` conditional branching** — auto-routes dark / flat / normal photos with live branch telemetry | Browser WebGPU / WASM |
 | **Feedback Motion Echo** | [/studio/feedback-echo](https://lmflow-ai.github.io/studio/feedback-echo) | **LMFlow `back_edges` cyclic feedback graph** — stateful multi-tick neon motion trails on photos & live webcam | Browser WASM |
 | **Cartoonize DAG** | [/studio/cartoon](https://lmflow-ai.github.io/studio/cartoon) | 5-node branch-and-merge bilateral + cel shading + Sobel ink DAG (WebGPU accelerated) | Browser WebGPU / WASM |
 | **Pixelate & Dither** | [/studio/pixelate](https://lmflow-ai.github.io/studio/pixelate) | Median-Cut + 6 retro palettes (GameBoy / PICO-8 / Cyberpunk / Warm) + Bayer 4×4 | Browser WASM |
 | **Voice Changer** | [/studio/voice-changer](https://lmflow-ai.github.io/studio/voice-changer) | **Real-time AudioWorklet ↔ stateful LMFlow `AudioGraphSession`** — mic recording, live 21.3 ms frame streaming, 6 voice presets, dual waveform & WAV export | Browser Audio + WASM + JS |
 | **Risograph Duotone** | [/studio/risograph-duotone](https://lmflow-ai.github.io/studio/risograph-duotone) | **Hybrid Rust + lazy JS kernel (`kernels.mjs`)** — rotated two-ink halftone screen + plate misregistration + Webcam | Browser Rust + JS |
 | **ASCII Art** | [/studio/ascii-art](https://lmflow-ai.github.io/studio/ascii-art) | **Hybrid Rust + lazy JS kernel (`kernels.mjs`)** — luminance/Sobel character mapping + retro phosphor / ANSI color palettes | Browser Rust + JS |
-| **Video + Audio Studio** | [/studio/video-av-studio](https://lmflow-ai.github.io/studio/video-av-studio) | **Zero-server browser dual-branch Video+Audio WASM DAG** — cinema/cyber/VHS/noir + audio-reactive meter + 3-node Voice DSP + dubbing/mic + MP4/WebM export | Browser WASM + JS |
+| **Video + Audio Studio** | [/studio/video-av-studio](https://lmflow-ai.github.io/studio/video-av-studio) | **Zero-server browser dual-branch Video+Audio WASM DAG** — cinema/cyber/VHS/noir + audio-reactive meter + 3-node Voice DSP + dubbing/mic + MP4/WebM export | Browser WebGPU / WASM + JS |
 | **Video Transcode** | [/studio/video-transcode](https://lmflow-ai.github.io/studio/video-transcode) | Native C++ FFmpeg H.264/H.265 transcode + **original audio stream-copy (`MediaMux`)** into MP4 | `lmflow studio` CLI |
 | **Video Silhouette** | [/studio/video-silhouette](https://lmflow-ai.github.io/studio/video-silhouette) | Native multi-stage video matting & hair-level silhouette + **original audio preserved (`MediaMux`)** | `lmflow studio` CLI |
 
@@ -61,8 +61,10 @@ lmflow studio --open
 
 ## Runtime Architecture
 
-- **Pure-Rust LMFlow Core in WASM** (`crates/studio-wasm`, ~439 KB gzipped): links upstream `lmflow` Core ABI v6 with **25 compiled `lmflow::Kernel` implementations** across pixelation, cartoonization, conditional routing, cyclic `back_edges` feedback, dual-image custom background matting, hair silhouette, depth bokeh, and 4× super-resolution.
-- **WebGPU Compute Shaders** (`web/src/worker/webgpu-kernels.js`): accelerates 5-node Cartoon DAG, Matting & Silhouette Guided Filter / Custom BG Bokeh composition, and 3-ring specular Depth Bokeh on GPU with bit-accurate CPU fallback.
+- **Pure-Rust LMFlow Core in WASM** (`crates/studio-wasm`, ~520 KB gzipped): links upstream `lmflow` Core ABI v6 with **25 compiled `lmflow::Kernel` implementations** across pixelation, cartoonization, conditional routing, cyclic `back_edges` feedback, dual-image custom background matting, hair silhouette, depth bokeh, and 4× super-resolution.
+- **WebGPU Compute Shaders** (`web/src/worker/webgpu-kernels.js`): accelerates the 5-node Cartoon DAG, Matting & Silhouette Guided Filter / Custom BG Bokeh composition, 3-ring specular Depth Bokeh, Smart Auto-Enhance color grading, and Video + Audio Studio stylization with cached dynamic-offset bind groups, merged compute passes, an adaptive HD depth pyramid, and optional mask readback; smaller canvases retain near-bit-accurate CPU parity.
+- **Zero-Copy GPU AI Inputs + OffscreenCanvas**: WebGPU resize/normalize writes directly into ORT `Tensor.fromGpuBuffer` on a shared `GPUDevice` (with lazy CPU fallback), while transferred `ImageBitmap` inputs are rasterized inside the worker to keep `getImageData()` off the UI thread.
+- **Pinned ORT Runtime**: `onnxruntime-web` is held at `1.30.0` because `1.31.x` regressed custom `GPUDevice` + `gpu-buffer` input/output binding ([upstream issue #33642](https://github.com/microsoft/onnxruntime/issues/33642)); upgrade after the fix lands.
 - **Bounded Memory Lifecycle**: single active AI session eviction, `wasm-bindgen` handle `.free()`, WebGPU buffer pool release on route switch, and clean worker termination when returning to the Gallery.
 - **Lazy On-Demand AI Model Cache** (Cache API `lmflow-studio-models-v1`): streams models on first click with automatic `huggingface.co` / `hf-mirror.com` mirror fallback and zero COOP/COEP header requirements on GitHub Pages.
 

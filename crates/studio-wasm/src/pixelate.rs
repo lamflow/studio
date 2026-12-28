@@ -8,18 +8,33 @@ use crate::buffer::{clamp_u8, make_rgba, read_rgba};
 
 /// 4x4 Bayer ordered dithering threshold matrix normalized to `[-0.5, 0.5)`.
 const BAYER_4X4: [[f32; 4]; 4] = [
-    [0.0 / 16.0 - 0.5, 8.0 / 16.0 - 0.5, 2.0 / 16.0 - 0.5, 10.0 / 16.0 - 0.5],
-    [12.0 / 16.0 - 0.5, 4.0 / 16.0 - 0.5, 14.0 / 16.0 - 0.5, 6.0 / 16.0 - 0.5],
-    [3.0 / 16.0 - 0.5, 11.0 / 16.0 - 0.5, 1.0 / 16.0 - 0.5, 9.0 / 16.0 - 0.5],
-    [15.0 / 16.0 - 0.5, 7.0 / 16.0 - 0.5, 13.0 / 16.0 - 0.5, 5.0 / 16.0 - 0.5],
+    [
+        0.0 / 16.0 - 0.5,
+        8.0 / 16.0 - 0.5,
+        2.0 / 16.0 - 0.5,
+        10.0 / 16.0 - 0.5,
+    ],
+    [
+        12.0 / 16.0 - 0.5,
+        4.0 / 16.0 - 0.5,
+        14.0 / 16.0 - 0.5,
+        6.0 / 16.0 - 0.5,
+    ],
+    [
+        3.0 / 16.0 - 0.5,
+        11.0 / 16.0 - 0.5,
+        1.0 / 16.0 - 0.5,
+        9.0 / 16.0 - 0.5,
+    ],
+    [
+        15.0 / 16.0 - 0.5,
+        7.0 / 16.0 - 0.5,
+        13.0 / 16.0 - 0.5,
+        5.0 / 16.0 - 0.5,
+    ],
 ];
 
-const PALETTE_GAMEBOY: &[[u8; 3]] = &[
-    [15, 56, 15],
-    [48, 98, 48],
-    [139, 172, 15],
-    [155, 188, 15],
-];
+const PALETTE_GAMEBOY: &[[u8; 3]] = &[[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
 
 const PALETTE_PICO8: &[[u8; 3]] = &[
     [0, 0, 0],
@@ -110,12 +125,7 @@ const PALETTE_WARM: &[[u8; 3]] = &[
     [253, 248, 236],
 ];
 
-const PALETTE_MONO: &[[u8; 3]] = &[
-    [16, 16, 20],
-    [88, 90, 98],
-    [172, 174, 180],
-    [244, 242, 236],
-];
+const PALETTE_MONO: &[[u8; 3]] = &[[16, 16, 20], [88, 90, 98], [172, 174, 180], [244, 242, 236]];
 
 /// Box-downsample RGBA8 image into a crisp pixel-art grid `[gh, gw, 4]`.
 #[derive(Default)]
@@ -131,7 +141,11 @@ impl Kernel for StudioDownsample {
 
     fn initialize(&mut self, cc: &mut KernelCtx) -> Result<()> {
         let bs = cc.option_i64("block_size", -1);
-        let ps = if bs > 0 { bs } else { cc.option_i64("pixel_size", 8) };
+        let ps = if bs > 0 {
+            bs
+        } else {
+            cc.option_i64("pixel_size", 8)
+        };
         self.pixel_size = ps.clamp(2, 64) as usize;
         Ok(())
     }
@@ -373,7 +387,11 @@ impl Kernel for StudioNearestUpscale {
 
     fn initialize(&mut self, cc: &mut KernelCtx) -> Result<()> {
         let bs = cc.option_i64("block_size", -1);
-        let ps = if bs > 0 { bs } else { cc.option_i64("pixel_size", 8) };
+        let ps = if bs > 0 {
+            bs
+        } else {
+            cc.option_i64("pixel_size", 8)
+        };
         self.pixel_size = ps.clamp(2, 64) as usize;
         self.target_width = cc.option_i64("target_width", 0).max(0) as usize;
         self.target_height = cc.option_i64("target_height", 0).max(0) as usize;
