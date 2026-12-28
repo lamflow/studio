@@ -12,6 +12,7 @@ import {
   buildAvVideoSubgraphYaml,
   buildAvAudioSubgraphYaml,
   mergeAvDualTelemetry,
+  resolveFiniteVideoDuration,
 } from "../../web/src/av-studio-controller.js";
 import { pickRecordingMimeType, mimeTypeToVideoExt } from "../../web/src/webcam-controller.js";
 
@@ -230,4 +231,25 @@ test("native video-transcode and video-silhouette graphs preserve original audio
     assert.match(yaml, new RegExp("optional_audio:\\s*true"), slug + " should set optional_audio: true for silent-video fallback");
     assert.match(yaml, new RegExp("input_ports:\\s*\\[enc_video,\\s*raw_bytes\\]"), slug + " should feed both enc_video and raw_bytes into MediaMux");
   }
+});
+
+test("resolveFiniteVideoDuration handles Chrome MediaRecorder Infinity durations cleanly", () => {
+  assert.equal(resolveFiniteVideoDuration(5.2, 5.1, 5.0), 5.2);
+  assert.equal(resolveFiniteVideoDuration(Infinity, 3.4, 3.2), 3.4);
+  assert.equal(resolveFiniteVideoDuration(Infinity, null, 2.7), 2.7);
+  assert.equal(resolveFiniteVideoDuration(NaN, 0, null), 4);
+  assert.equal(resolveFiniteVideoDuration(Infinity, null, 0.1), 0.4);
+  assert.equal(resolveFiniteVideoDuration(120, null, null), 60);
+});
+
+test("all gallery manifests keep featured disabled and voice-changer uses concise title", () => {
+  const dirs = fs.readdirSync(path.join(STUDIO_ROOT, "pipelines"), { withFileTypes: true }).filter((d) => d.isDirectory());
+  assert.equal(dirs.length, 14);
+  for (const d of dirs) {
+    const m = JSON.parse(fs.readFileSync(path.join(STUDIO_ROOT, "pipelines", d.name, "manifest.json"), "utf8"));
+    assert.equal(Boolean(m.featured), false, d.name + " should keep featured=false for uniform gallery cards");
+  }
+  const vc = JSON.parse(fs.readFileSync(path.join(STUDIO_ROOT, "pipelines", "voice-changer", "manifest.json"), "utf8"));
+  assert.equal(vc.name, "语音变声器");
+  assert.equal(vc.nameEn, "Voice Changer");
 });

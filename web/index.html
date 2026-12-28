@@ -406,6 +406,7 @@
                 <div id="avSamplePills" class="sample-pills"></div>
               </div>
               <div class="stage-actions-row">
+                <button class="btn-outline-sm" id="avCamRecBtn" type="button" data-i18n="avCamRecBtn">🎥 拍一段</button>
                 <button class="btn-outline-sm" id="avUploadVideoBtn" type="button" data-i18n="avUploadVideoBtn">📹 载入视频</button>
                 <button class="btn-outline-sm" id="avUploadAudioBtn" type="button" data-i18n="avUploadAudioBtn">🎵 替换音轨</button>
                 <button class="btn-outline-sm" id="avMicDubBtn" type="button" data-i18n="avMicDubBtn">🎙️ 录制配音</button>
@@ -419,6 +420,7 @@
               <div class="av-canvas-frame">
                 <canvas id="avCanvas" width="640" height="360" aria-label="Browser Video and Audio Studio output"></canvas>
                 <div class="av-corner-badge" id="avSourceBadge">🎙️ 播客演播室 · 640×360 · 4.2s</div>
+                <div class="av-rec-pill hidden" id="avCamRecPill">● REC 00:00.0</div>
                 <div class="av-export-pill hidden" id="avExportPill">⏳ 封装导出中 0%</div>
                 <div class="drop-overlay hidden" id="avDropOverlay">
                   <div class="drop-overlay-box" data-i18n="avDropOverlayText">松开鼠标，载入视频或音频轨道到本地 LMFlow WASM 音视频双分支工作台</div>

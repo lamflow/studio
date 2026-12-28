@@ -385,6 +385,19 @@ export function mergeAvDualTelemetry(videoRes, audioRes) {
   };
 }
 
+export function resolveFiniteVideoDuration(videoDuration, extractedAudioSec = null, fallbackDurationSec = null) {
+  if (Number.isFinite(videoDuration) && videoDuration > 0.05) {
+    return clamp(videoDuration, 0.4, 60);
+  }
+  if (Number.isFinite(extractedAudioSec) && extractedAudioSec > 0.05) {
+    return clamp(extractedAudioSec, 0.4, 60);
+  }
+  if (Number.isFinite(fallbackDurationSec) && fallbackDurationSec > 0.05) {
+    return clamp(fallbackDurationSec, 0.4, 60);
+  }
+  return 4;
+}
+
 export class AvStudioController {
   constructor({ displayCanvas, onTimeUpdate = null, onPlayState = null } = {}) {
     this.displayCanvas = displayCanvas;
@@ -425,6 +438,16 @@ export class AvStudioController {
     this.micRecorder = null;
     this.micChunks = [];
     this.micRecording = false;
+    this.camStream = null;
+    this.camVideoEl = null;
+    this.camRecorder = null;
+    this.camChunks = [];
+    this.camRecording = false;
+    this.camWithAudio = false;
+    this.camRafId = 0;
+    this.camStartWall = 0;
+    this.camPreviewWidth = 640;
+    this.camPreviewHeight = 360;
   }
 
   getActiveAudioSamples() {
@@ -439,6 +462,7 @@ export class AvStudioController {
 
   loadSample(sampleId = "podcast_reel") {
     this.stop();
+    if (this.camRecording) this.stopCameraCapture({ discard: true }).catch(() => {});
     this._releaseVideoEl();
     const spec = AV_SAMPLES.find((s) => s.id === sampleId) || AV_SAMPLES[0];
     this.sourceKind = "sample";
@@ -461,8 +485,9 @@ export class AvStudioController {
     return { width: this.width, height: this.height, durationSec: this.durationSec, hasAudio: true };
   }
 
-  async loadVideoFile(file) {
+  async loadVideoFile(file, { fallbackDurationSec = null } = {}) {
     this.stop();
+    if (this.camRecording) await this.stopCameraCapture({ discard: true }).catch(() => {});
     this._releaseVideoEl();
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
@@ -485,7 +510,19 @@ export class AvStudioController {
     const scale = natW > 640 ? 640 / natW : 1;
     const w = Math.max(160, Math.round((natW * scale) / 2) * 2);
     const h = Math.max(120, Math.round((natH * scale) / 2) * 2);
-    const durationSec = clamp(Number(video.duration) || 4, 0.4, 60);
+    const initialDur = resolveFiniteVideoDuration(video.duration, null, fallbackDurationSec);
+    let extracted = null;
+    try {
+      const ab = await file.arrayBuffer();
+      const clip = await decodeAudioFileToMonoPcm(ab, {
+        targetSampleRate: STUDIO_AUDIO_SR,
+        maxDurationSec: Math.min(60, Math.ceil(Math.max(initialDur, fallbackDurationSec || 0)) + 2),
+      });
+      if (clip && clip.samples && clip.samples.length > 0) extracted = clip;
+    } catch {
+      extracted = null;
+    }
+    const durationSec = resolveFiniteVideoDuration(video.duration, extracted?.durationSec, fallbackDurationSec);
     this.videoEl = video;
     this.videoObjectUrl = url;
     this.sourceKind = "file";
@@ -496,17 +533,6 @@ export class AvStudioController {
     this._resizeCanvases(w, h);
     this.currentTime = 0;
     await this._seekVideoElement(0.01);
-    let extracted = null;
-    try {
-      const ab = await file.arrayBuffer();
-      const clip = await decodeAudioFileToMonoPcm(ab, {
-        targetSampleRate: STUDIO_AUDIO_SR,
-        maxDurationSec: Math.min(60, Math.ceil(durationSec) + 1),
-      });
-      if (clip && clip.samples && clip.samples.length > 0) extracted = clip;
-    } catch {
-      extracted = null;
-    }
     this.originalVideoAudio = extracted;
     if (extracted) {
       this.audioSourceKind = "video";
@@ -552,8 +578,130 @@ export class AvStudioController {
     return true;
   }
 
+  async startCameraCapture({ onTick = null } = {}) {
+    this.stop();
+    if (this.micRecording) await this.stopMicDub().catch(() => {});
+    if (this.camRecording) return { withAudio: this.camWithAudio, width: this.camPreviewWidth, height: this.camPreviewHeight };
+    if (!navigator?.mediaDevices?.getUserMedia || typeof window.MediaRecorder !== "function") {
+      throw new Error("当前浏览器不支持摄像头音视频录制");
+    }
+    const videoConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" };
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: videoConstraints,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+    }
+    const hasAudio = stream.getAudioTracks().length > 0;
+    const camVideo = document.createElement("video");
+    camVideo.srcObject = stream;
+    camVideo.muted = true;
+    camVideo.playsInline = true;
+    await new Promise((resolve) => {
+      const done = () => {
+        camVideo.removeEventListener("loadedmetadata", done);
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, 800);
+      camVideo.addEventListener("loadedmetadata", done, { once: true });
+    });
+    try { await camVideo.play(); } catch {}
+    const natW = camVideo.videoWidth || 640;
+    const natH = camVideo.videoHeight || 360;
+    const scale = natW > 640 ? 640 / natW : 1;
+    const w = Math.max(160, Math.round((natW * scale) / 2) * 2);
+    const h = Math.max(120, Math.round((natH * scale) / 2) * 2);
+    this.camPreviewWidth = w;
+    this.camPreviewHeight = h;
+    if (this.displayCanvas) {
+      this.displayCanvas.width = w;
+      this.displayCanvas.height = h;
+    }
+    const mimeType = pickRecordingMimeType(hasAudio);
+    const recOpts = mimeType
+      ? { mimeType, videoBitsPerSecond: 2_500_000, ...(hasAudio ? { audioBitsPerSecond: 128_000 } : {}) }
+      : { videoBitsPerSecond: 2_500_000 };
+    const rec = new window.MediaRecorder(stream, recOpts);
+    this.camStream = stream;
+    this.camVideoEl = camVideo;
+    this.camRecorder = rec;
+    this.camChunks = [];
+    this.camRecording = true;
+    this.camWithAudio = hasAudio;
+    this.camStartWall = performance.now();
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) this.camChunks.push(ev.data);
+    };
+    rec.start(200);
+    const drawLoop = () => {
+      if (!this.camRecording) return;
+      if (this.displayCanvas && this.camVideoEl && this.camVideoEl.readyState >= 2) {
+        const ctx = this.displayCanvas.getContext("2d");
+        if (ctx) {
+          ctx.save();
+          ctx.translate(this.displayCanvas.width, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(this.camVideoEl, 0, 0, this.displayCanvas.width, this.displayCanvas.height);
+          ctx.restore();
+        }
+      }
+      const elapsedSec = Math.max(0, (performance.now() - this.camStartWall) / 1000);
+      onTick?.(elapsedSec, hasAudio, w, h);
+      this.camRafId = requestAnimationFrame(drawLoop);
+    };
+    this.camRafId = requestAnimationFrame(drawLoop);
+    return { withAudio: hasAudio, width: w, height: h };
+  }
+
+  async stopCameraCapture({ discard = false } = {}) {
+    if (!this.camRecording || !this.camRecorder) return null;
+    const rec = this.camRecorder;
+    const stream = this.camStream;
+    const camVideo = this.camVideoEl;
+    const hasAudio = this.camWithAudio;
+    const elapsedSec = Math.max(0.4, (performance.now() - this.camStartWall) / 1000);
+    this.camRecording = false;
+    this.camRecorder = null;
+    this.camStream = null;
+    this.camVideoEl = null;
+    if (this.camRafId) {
+      cancelAnimationFrame(this.camRafId);
+      this.camRafId = 0;
+    }
+    const blob = await new Promise((resolve) => {
+      rec.onstop = () => {
+        const mime = rec.mimeType || (hasAudio ? "video/webm" : "video/webm");
+        resolve(new Blob(this.camChunks, { type: mime }));
+      };
+      try {
+        if (rec.state !== "inactive") rec.stop();
+        else resolve(new Blob(this.camChunks, { type: rec.mimeType || "video/webm" }));
+      } catch {
+        resolve(null);
+      }
+    });
+    if (camVideo) {
+      try { camVideo.pause(); camVideo.srcObject = null; } catch {}
+    }
+    if (stream) {
+      for (const t of stream.getTracks()) { try { t.stop(); } catch {} }
+    }
+    this.camChunks = [];
+    if (discard || !blob || blob.size === 0) return null;
+    const mime = blob.type || "video/webm";
+    const ext = mimeTypeToVideoExt(mime);
+    const fileName = "camera-clip-" + elapsedSec.toFixed(1) + "s." + ext;
+    const file = typeof File === "function" ? new File([blob], fileName, { type: mime }) : Object.assign(blob, { name: fileName });
+    return { file, blob, mime, ext, durationSec: elapsedSec, hasAudio };
+  }
+
   async startMicDub() {
     this.stop();
+    if (this.camRecording) await this.stopCameraCapture({ discard: true }).catch(() => {});
     if (this.micRecording) return;
     if (!navigator?.mediaDevices?.getUserMedia) {
       throw new Error("当前浏览器不支持麦克风录制");
@@ -621,7 +769,8 @@ export class AvStudioController {
 
   async _seekVideoElement(tSec) {
     if (!this.videoEl) return;
-    const target = clamp(tSec, 0, Math.max(0.01, (this.videoEl.duration || this.durationSec) - 0.02));
+    const rawDur = Number.isFinite(this.videoEl.duration) && this.videoEl.duration > 0 ? this.videoEl.duration : this.durationSec;
+    const target = clamp(tSec, 0, Math.max(0.01, rawDur - 0.02));
     if (Math.abs((this.videoEl.currentTime || 0) - target) < 0.015) return;
     await new Promise((resolve) => {
       const done = () => {
@@ -845,6 +994,7 @@ export class AvStudioController {
   dispose() {
     this.stop();
     this.exporting = false;
+    if (this.camRecording) this.stopCameraCapture({ discard: true }).catch(() => {});
     if (this.micRecording) this.stopMicDub().catch(() => {});
     this._releaseVideoEl();
   }
