@@ -142,23 +142,18 @@
               </div>
 
               <div class="stage-actions-row">
-                <button class="btn-webcam-inline hidden" id="webcamToggleBtn" type="button">
-                  <span class="webcam-dot" aria-hidden="true"></span>
-                  <span id="webcamBtnLabel" data-i18n="webcamBtn">实时摄像头</span>
-                </button>
-
-                <button class="btn-paste-inline" id="pasteTriggerBtn" type="button" data-i18n-title="pasteBtnTitle" title="粘贴剪贴板图片 (Ctrl+V)">
-                  <span class="paste-label-full" data-i18n="pasteBtn">粘贴图片</span>
-                  <span class="paste-label-short" data-i18n="pasteShort">粘贴</span>
-                </button>
-                <button class="btn-upload-inline" id="uploadTriggerBtn" type="button">
+                <button class="stage-action stage-action-primary btn-upload-inline" id="uploadTriggerBtn" type="button" data-i18n-title="uploadBtnTitle" title="上传图片 · 也支持拖拽或 Ctrl+V 粘贴">
                   <span class="upload-label-full">+ <span data-i18n="uploadBtn">上传图片</span></span>
                   <span class="upload-label-short">+ <span data-i18n="uploadShort">上传</span></span>
+                </button>
+                <button class="stage-action stage-action-live btn-webcam-inline hidden" id="webcamToggleBtn" type="button">
+                  <span class="stage-action-dot webcam-dot" aria-hidden="true"></span>
+                  <span id="webcamBtnLabel" data-i18n="webcamBtn">实时摄像头</span>
                 </button>
                 <input id="fileInput" type="file" accept="image/*" hidden />
                 <input id="bgFileInput" type="file" accept="image/*" hidden />
 
-                <button class="btn-peek-inline" id="peekBeforeBtn" type="button" data-i18n-title="peekBtnTitle" title="按住查看原图 (长按空格键)">
+                <button class="stage-action btn-peek-inline" id="peekBeforeBtn" type="button" data-i18n-title="peekBtnTitle" title="按住查看原图 (长按空格键)">
                   <span data-i18n="peekBtn">按住原图</span>
                 </button>
 
@@ -333,17 +328,17 @@
                 <div class="sample-pills" id="audioSamplePills"></div>
               </div>
               <div class="stage-actions-row">
-                <button class="btn-audio-rec" id="audioRecordBtn" type="button">
-                  <span class="rec-dot"></span>
+                <button class="stage-action stage-action-primary btn-upload-inline" id="audioUploadBtn" type="button">
+                  <span class="upload-label-full">+ <span data-i18n="audioUploadBtn">上传音频</span></span>
+                  <span class="upload-label-short">+ <span data-i18n="uploadShort">上传</span></span>
+                </button>
+                <button class="stage-action stage-action-record btn-audio-rec" id="audioRecordBtn" type="button">
+                  <span class="stage-action-dot" aria-hidden="true"></span>
                   <span id="audioRecordLabel" data-i18n="audioRecStart">麦克风录音</span>
                 </button>
-                <button class="btn-audio-live" id="audioLiveBtn" type="button">
-                  <span class="live-pulse-dot"></span>
+                <button class="stage-action stage-action-stream btn-audio-live" id="audioLiveBtn" type="button">
+                  <span class="stage-action-dot" aria-hidden="true"></span>
                   <span id="audioLiveLabel" data-i18n="audioLiveStart">实时流式变音</span>
-                </button>
-                <button class="btn-upload-inline" id="audioUploadBtn" type="button">
-                  <span class="upload-label-full" data-i18n="audioUploadBtn">上传音频</span>
-                  <span class="upload-label-short" data-i18n="uploadShort">上传</span>
                 </button>
                 <input id="audioFileInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.flac" hidden />
               </div>
@@ -406,11 +401,19 @@
                 <div id="avSamplePills" class="sample-pills"></div>
               </div>
               <div class="stage-actions-row">
-                <button class="btn-outline-sm" id="avCamRecBtn" type="button" data-i18n="avCamRecBtn">🎥 拍一段</button>
-                <button class="btn-outline-sm" id="avUploadVideoBtn" type="button" data-i18n="avUploadVideoBtn">📹 载入视频</button>
-                <button class="btn-outline-sm" id="avUploadAudioBtn" type="button" data-i18n="avUploadAudioBtn">🎵 替换音轨</button>
-                <button class="btn-outline-sm" id="avMicDubBtn" type="button" data-i18n="avMicDubBtn">🎙️ 录制配音</button>
-                <button class="btn-outline-sm hidden" id="avRestoreAudioBtn" type="button" data-i18n="avRestoreAudioBtn">↺ 原声</button>
+                <button class="stage-action stage-action-primary btn-upload-inline" id="avUploadVideoBtn" type="button">
+                  <span>+ <span data-i18n="avUploadVideoBtn">载入视频</span></span>
+                </button>
+                <button class="stage-action stage-action-record" id="avCamRecBtn" type="button">
+                  <span class="stage-action-dot" aria-hidden="true"></span>
+                  <span id="avCamRecLabel" data-i18n="avCamRecBtn">拍一段</span>
+                </button>
+                <button class="stage-action" id="avUploadAudioBtn" type="button" data-i18n="avUploadAudioBtn">替换音轨</button>
+                <button class="stage-action stage-action-record" id="avMicDubBtn" type="button">
+                  <span class="stage-action-dot" aria-hidden="true"></span>
+                  <span id="avMicDubLabel" data-i18n="avMicDubBtn">录制配音</span>
+                </button>
+                <button class="stage-action hidden" id="avRestoreAudioBtn" type="button" data-i18n="avRestoreAudioBtn">↺ 原声</button>
                 <input type="file" id="avVideoInput" accept="video/*" hidden />
                 <input type="file" id="avAudioInput" accept="audio/*" hidden />
               </div>

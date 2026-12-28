@@ -694,9 +694,10 @@ pre {
 .stage-actions-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex: 1;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   min-width: 0;
 }
 .strip-label {
@@ -723,19 +724,123 @@ pre {
   color: #fff;
   font-weight: 600;
 }
+/* Unified Stage Toolbar Action System (Image / Audio / AV stages) */
+.stage-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.stage-action:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: #e0f2fe;
+}
+.stage-action:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.stage-action-primary,
 .btn-upload-inline {
-  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid rgba(34, 211, 238, 0.42);
   background: rgba(34, 211, 238, 0.1);
   color: #67e8f9;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: all 0.16s ease;
 }
-.btn-upload-inline:hover {
+.stage-action-primary:hover:not(:disabled),
+.btn-upload-inline:hover:not(:disabled) {
+  border-color: rgba(34, 211, 238, 0.68);
   background: rgba(34, 211, 238, 0.18);
+  color: #a5f3fc;
+}
+.stage-action-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.65);
+  flex-shrink: 0;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+.stage-action-live:hover:not(:disabled) {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+.stage-action-live:hover:not(:disabled) .stage-action-dot {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.6);
+}
+.stage-action-record:hover:not(:disabled) {
+  border-color: rgba(244, 63, 94, 0.48);
+  background: rgba(244, 63, 94, 0.1);
+  color: #fecdd3;
+}
+.stage-action-record:hover:not(:disabled) .stage-action-dot {
+  background: #fb7185;
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);
+}
+.stage-action-live.active,
+.stage-action-record.active,
+.stage-action-record.recording {
+  border-color: rgba(244, 63, 94, 0.68);
+  background: rgba(244, 63, 94, 0.18);
+  color: #fecdd3;
+  font-weight: 600;
+}
+.stage-action-live.active .stage-action-dot,
+.stage-action-record.active .stage-action-dot,
+.stage-action-record.recording .stage-action-dot {
+  width: 7px;
+  height: 7px;
+  background: #fb7185;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.85);
+  animation: pulseRec 1s ease-in-out infinite;
+}
+.stage-action-stream:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+}
+.stage-action-stream:hover:not(:disabled) .stage-action-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.6);
+}
+.stage-action-stream.active {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(14, 165, 233, 0.22);
+  color: #e0f2fe;
+  font-weight: 600;
+}
+.stage-action-stream.active .stage-action-dot {
+  width: 7px;
+  height: 7px;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+  animation: pulseRec 1s ease-in-out infinite;
 }
 
 .view-segmented,
@@ -1080,11 +1185,6 @@ pre {
   flex: 0 1 auto;
   justify-content: flex-end;
   flex-wrap: wrap;
-}
-.av-stage-toolbar .btn-outline-sm.recording {
-  border-color: rgba(248, 113, 113, 0.72);
-  background: rgba(239, 68, 68, 0.2);
-  color: #fecaca;
 }
 .av-rec-pill {
   position: absolute;
@@ -2335,18 +2435,10 @@ pre {
     justify-content: flex-start;
     gap: 7px;
   }
-  #imageStage .btn-webcam-inline {
+  #imageStage .stage-action {
     height: 34px;
     padding: 0 10px;
     font-size: 12px;
-  }
-  #imageStage .btn-paste-inline {
-    height: 34px;
-    padding: 0 10px;
-  }
-  #imageStage .btn-upload-inline {
-    height: 34px;
-    margin-left: auto;
   }
   #imageStage .view-segmented {
     width: 100%;
@@ -2368,10 +2460,10 @@ pre {
     justify-content: stretch;
     gap: 7px;
   }
-  .av-stage-toolbar .stage-actions-row .btn-outline-sm {
+  .av-stage-toolbar .stage-actions-row .stage-action {
     width: 100%;
     min-width: 0;
-    height: 35px;
+    height: 34px;
     padding: 0 8px;
     font-size: 12px;
   }
@@ -3050,45 +3142,8 @@ pre {
 }
 
 /* ==========================================================
-   LIVE WEBCAM STREAMING BUTTON & HUD
+   LIVE WEBCAM HUD (toggle button inherits unified .stage-action)
    ========================================================== */
-.btn-webcam-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(52, 211, 153, 0.42);
-  background: rgba(16, 185, 129, 0.1);
-  color: #6ee7b7;
-  font-size: 12.2px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-.btn-webcam-inline:hover {
-  background: rgba(16, 185, 129, 0.2);
-  border-color: rgba(52, 211, 153, 0.72);
-}
-.btn-webcam-inline.active {
-  border-color: rgba(244, 63, 94, 0.65);
-  background: rgba(244, 63, 94, 0.16);
-  color: #fda4af;
-}
-.webcam-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
-}
-.btn-webcam-inline.active .webcam-dot {
-  background: #fb7185;
-  box-shadow: 0 0 8px rgba(244, 63, 94, 0.85);
-  animation: livePulse 1.3s ease-in-out infinite;
-}
 
 .webcam-hud {
   position: absolute;
@@ -3444,36 +3499,8 @@ pre {
 }
 
 /* ==========================================================
-   STAGE A: CLIPBOARD PASTE, WEBCAM RECORDING, EXPORT MODAL & CUSTOM BACKDROP
+   STAGE A: WEBCAM RECORDING, EXPORT MODAL & CUSTOM BACKDROP
    ========================================================== */
-.btn-paste-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: rgba(15, 23, 42, 0.72);
-  color: var(--text-1);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.16s ease;
-  white-space: nowrap;
-}
-.btn-paste-inline:hover {
-  border-color: rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.12);
-  color: #e0f2fe;
-}
-.paste-label-short { display: none; }
-@media (max-width: 768px) {
-  .paste-label-full { display: none; }
-  .paste-label-short { display: inline; }
-  .btn-paste-inline { padding: 0 9px; }
-}
-
 .btn-hud-mic {
   display: inline-flex;
   align-items: center;
@@ -4107,22 +4134,8 @@ body.embed-mode.embed-no-controls .workbench {
 
 /* Hold-to-Peek Original Button & Footnote Shortcuts Trigger */
 .btn-peek-inline {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  background: rgba(15, 23, 42, 0.72);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
   user-select: none;
   touch-action: none;
-  transition: all 0.14s ease;
-}
-.btn-peek-inline:hover {
-  border-color: rgba(129, 140, 248, 0.55);
-  color: #e2e8f0;
 }
 .btn-peek-inline.peeking {
   border-color: rgba(34, 211, 238, 0.8);
@@ -4427,66 +4440,7 @@ body.embed-mode.embed-no-controls .workbench {
   flex-wrap: wrap;
 }
 
-.btn-audio-rec,
-.btn-audio-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.16s ease;
-}
-
-.btn-audio-rec {
-  border: 1px solid rgba(244, 63, 94, 0.42);
-  background: rgba(244, 63, 94, 0.12);
-  color: #fecdd3;
-}
-.btn-audio-rec:hover {
-  border-color: rgba(244, 63, 94, 0.72);
-  background: rgba(244, 63, 94, 0.22);
-}
-.btn-audio-rec.active {
-  border-color: #fb7185;
-  background: rgba(225, 29, 72, 0.34);
-  color: #fff1f2;
-  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.2);
-}
-.btn-audio-rec.active .rec-dot {
-  animation: pulseRec 1s ease-in-out infinite;
-}
-
-.btn-audio-live {
-  border: 1px solid rgba(129, 140, 248, 0.45);
-  background: rgba(99, 102, 241, 0.14);
-  color: #e0e7ff;
-}
-.btn-audio-live:hover {
-  border-color: rgba(129, 140, 248, 0.8);
-  background: rgba(99, 102, 241, 0.24);
-}
-.btn-audio-live.active {
-  border-color: #38bdf8;
-  background: linear-gradient(135deg, rgba(79, 70, 229, 0.42), rgba(14, 165, 233, 0.36));
-  color: #f0f9ff;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
-}
-.live-pulse-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #38bdf8;
-  flex-shrink: 0;
-}
-.btn-audio-live.active .live-pulse-dot {
-  background: #34d399;
-  animation: pulseRec 1s ease-in-out infinite;
-}
+/* Audio stage toolbar actions inherit unified .stage-action styles */
 
 .audio-workbench-card {
   display: flex;
@@ -4667,13 +4621,11 @@ body.embed-mode.embed-no-controls .workbench {
     flex: none;
     justify-content: stretch;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
     gap: 6px;
   }
-  .audio-stage-toolbar .btn-audio-rec,
-  .audio-stage-toolbar .btn-audio-live,
-  .audio-stage-toolbar .btn-upload-inline {
-    height: 35px;
+  .audio-stage-toolbar .stage-action {
+    height: 34px;
     justify-content: center;
     padding: 0 8px;
     min-width: 0;

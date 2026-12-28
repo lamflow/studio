@@ -9,7 +9,7 @@
   "categoryLabel": "图像 · AI",
   "categoryLabelEn": "Image · AI",
   "featured": false,
-  "supportsWebcam": true,
+  "supportsWebcam": false,
   "runtimeBadge": "AI 新品",
   "runtimeBadgeEn": "New · Local AI",
   "runtimeTone": "sky",
