@@ -3,8 +3,13 @@ members = ["crates/studio-wasm"]
 resolver = "2"
 
 [profile.release]
-opt-level = "z"
+# Optimize hot image/audio pixel kernels aggressively for WASM SIMD128 auto-vectorization,
+# while keeping control-plane dependencies (YAML/JSON/graph setup) compact for fast page loads.
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.release.package."*"]
+opt-level = "s"

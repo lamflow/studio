@@ -133,7 +133,10 @@ export const AI_MODELS = {
     hintEn: "Ultra-compact 1.8 MB 4× super-resolution model — instant download & crisp texture",
     repoPath: "yuvraj108c/ComfyUI-Upscaler-Onnx/resolve/main/4x-ClearRealityV1.onnx",
     scaleFactor: 4,
-    preferWebGpu: true,
+    // ORT WebGPU 1.30.x cannot execute this graph: its dynamic Resize path fails
+    // with "Shape mismatch attempting to re-use buffer". Keep the tiny default
+    // model on WASM; Real-ESRGAN below exercises the shared-GPUDevice path.
+    preferWebGpu: false,
   },
   realesrgan_x4v3: {
     id: "realesrgan_x4v3",

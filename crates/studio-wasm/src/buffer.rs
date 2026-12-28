@@ -31,7 +31,11 @@ pub fn parse_hex_rgb(hex: &str, fallback: [u8; 3]) -> [u8; 3] {
 pub fn read_rgba(pkt: &Packet) -> Result<(usize, usize, &[u8])> {
     let buf = match pkt.as_builtin() {
         Some(Builtin::Buffer(b)) => b,
-        _ => return Err(Error::Kernel("expected Builtin::Buffer RGBA8 packet".into())),
+        _ => {
+            return Err(Error::Kernel(
+                "expected Builtin::Buffer RGBA8 packet".into(),
+            ))
+        }
     };
     if buf.dtype != dtype::U8 {
         return Err(Error::Kernel(format!(
@@ -76,7 +80,11 @@ pub fn make_rgba(w: usize, h: usize, pixels: &[u8]) -> Result<Packet> {
 pub fn read_gray(pkt: &Packet) -> Result<(usize, usize, &[u8])> {
     let buf = match pkt.as_builtin() {
         Some(Builtin::Buffer(b)) => b,
-        _ => return Err(Error::Kernel("expected Builtin::Buffer Gray/Alpha U8 packet".into())),
+        _ => {
+            return Err(Error::Kernel(
+                "expected Builtin::Buffer Gray/Alpha U8 packet".into(),
+            ))
+        }
     };
     if buf.dtype != dtype::U8 {
         return Err(Error::Kernel(format!(
@@ -113,7 +121,11 @@ pub fn make_gray(w: usize, h: usize, data: &[u8]) -> Result<Packet> {
 pub fn read_f32_tensor(pkt: &Packet) -> Result<([usize; 4], Vec<f32>)> {
     let buf = match pkt.as_builtin() {
         Some(Builtin::Buffer(b)) => b,
-        _ => return Err(Error::Kernel("expected Builtin::Buffer F32 tensor packet".into())),
+        _ => {
+            return Err(Error::Kernel(
+                "expected Builtin::Buffer F32 tensor packet".into(),
+            ))
+        }
     };
     if buf.dtype != dtype::F32 {
         return Err(Error::Kernel(format!(
@@ -138,9 +150,9 @@ pub fn read_f32_tensor(pkt: &Packet) -> Result<([usize; 4], Vec<f32>)> {
     if buf.bytes.len() != elem_count * 4 {
         return Err(Error::Kernel("F32 tensor byte length mismatch".into()));
     }
-    let mut values = Vec::with_capacity(elem_count);
-    for chunk in buf.bytes.chunks_exact(4) {
-        values.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    let mut values = vec![0.0f32; elem_count];
+    for (dst, chunk) in values.iter_mut().zip(buf.bytes.chunks_exact(4)) {
+        *dst = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
     Ok((dims, values))
 }
@@ -167,7 +179,11 @@ pub fn make_f32_tensor(dims: [usize; 4], values: &[f32]) -> Result<Packet> {
 pub fn read_audio_pcm(pkt: &Packet) -> Result<(usize, usize, Vec<f32>)> {
     let buf = match pkt.as_builtin() {
         Some(Builtin::Buffer(b)) => b,
-        _ => return Err(Error::Kernel("expected Builtin::Buffer F32 audio PCM packet".into())),
+        _ => {
+            return Err(Error::Kernel(
+                "expected Builtin::Buffer F32 audio PCM packet".into(),
+            ))
+        }
     };
     if buf.dtype != dtype::F32 {
         return Err(Error::Kernel(format!(
@@ -184,9 +200,9 @@ pub fn read_audio_pcm(pkt: &Packet) -> Result<(usize, usize, Vec<f32>)> {
     }
     let channels = shape[0] as usize;
     let samples = shape[1] as usize;
-    let elem_count = channels.checked_mul(samples).ok_or_else(|| {
-        Error::Kernel("audio PCM dimensions overflow".into())
-    })?;
+    let elem_count = channels
+        .checked_mul(samples)
+        .ok_or_else(|| Error::Kernel("audio PCM dimensions overflow".into()))?;
     if buf.bytes.len() != elem_count * 4 {
         return Err(Error::Kernel(format!(
             "audio PCM byte length mismatch: expected {}, got {}",
@@ -194,9 +210,9 @@ pub fn read_audio_pcm(pkt: &Packet) -> Result<(usize, usize, Vec<f32>)> {
             buf.bytes.len()
         )));
     }
-    let mut values = Vec::with_capacity(elem_count);
-    for chunk in buf.bytes.chunks_exact(4) {
-        values.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    let mut values = vec![0.0f32; elem_count];
+    for (dst, chunk) in values.iter_mut().zip(buf.bytes.chunks_exact(4)) {
+        *dst = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
     Ok((channels, samples, values))
 }
@@ -237,7 +253,8 @@ pub fn audio_sample_rate(pkt: &Packet, fallback: u32) -> u32 {
     (raw.round() as u32).clamp(8000, 192000)
 }
 
-#[inline]
+#[inline(always)]
 pub fn clamp_u8(v: f32) -> u8 {
-    v.round().clamp(0.0, 255.0) as u8
+    // Branchless clamp + round-to-nearest; lowers to f32.max/min + f32.nearest + trunc_sat
+    v.max(0.0).min(255.0).round() as u8
 }

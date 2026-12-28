@@ -1592,6 +1592,7 @@ async function startWebcam() {
             reuseResultCanvas: state.resultCanvas,
             reuseMaskCanvas: state.maskCanvas,
             bgCanvas: state.ppl?.slug === "matting" && state.params.bg_mode === "custom" ? getCustomBackdropCanvas() : null,
+            readAlpha: state.viewMode === "alpha",
           }
         );
         if (!state.webcamActive) return null;
@@ -3267,6 +3268,7 @@ async function runCurrentImagePipeline() {
         reuseResultCanvas: state.resultCanvas,
         reuseMaskCanvas: state.maskCanvas,
         bgCanvas: state.ppl?.slug === "matting" && state.params.bg_mode === "custom" ? getCustomBackdropCanvas() : null,
+        readAlpha: state.viewMode === "alpha",
       }
     );
     if (token !== state.runToken) {
@@ -4626,6 +4628,9 @@ function wireEvents() {
     state.viewMode = btn.dataset.view;
     syncViewTabs();
     drawAfterCanvas();
+    if (state.viewMode === "alpha" && !state.maskCanvas && state.resultCanvas && !state.running && !state.webcamActive) {
+      runCurrentImagePipeline();
+    }
   });
 
   $("modelPromptRunBtn").addEventListener("click", () => {

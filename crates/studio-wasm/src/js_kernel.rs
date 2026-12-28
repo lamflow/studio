@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
 use std::rc::Rc;
 
-use js_sys::{Array, Float32Array, Function, JSON, Object, Reflect, Uint8Array};
+use js_sys::{Array, Float32Array, Function, Object, Reflect, Uint8Array, JSON};
 use lmflow::context::Context;
 use lmflow::kernel::{KernelLanguage, KernelVTable};
 use lmflow::metadata::MetadataValue;
@@ -613,9 +613,7 @@ pub fn register_js_kernel(name: &str, factory: Function) -> Result<(), JsValue> 
         JS_KERNELS.with(|map| {
             map.borrow_mut().remove(name);
         });
-        return Err(js_err(format!(
-            "cannot register JS kernel `{name}`: {err}"
-        )));
+        return Err(js_err(format!("cannot register JS kernel `{name}`: {err}")));
     }
     Ok(())
 }
@@ -623,8 +621,7 @@ pub fn register_js_kernel(name: &str, factory: Function) -> Result<(), JsValue> 
 /// Return all currently registered JS kernel names as a JSON string array.
 #[wasm_bindgen]
 pub fn list_js_kernels() -> String {
-    let mut names: Vec<String> =
-        JS_KERNELS.with(|map| map.borrow().keys().cloned().collect());
+    let mut names: Vec<String> = JS_KERNELS.with(|map| map.borrow().keys().cloned().collect());
     names.sort();
     serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string())
 }
