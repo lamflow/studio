@@ -449,7 +449,8 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
 
     const resultCanvas = rgbaToCanvas(res.rgbaBuffer, res.width, res.height, reuseResultCanvas);
     const depthBytes = res.alphaBuffer ? new Uint8Array(res.alphaBuffer) : null;
-    const maskCanvas = depthBytes
+    const shouldRenderMask = opts.renderMaskCanvas !== undefined ? Boolean(opts.renderMaskCanvas) : opts.readAlpha !== false;
+    const maskCanvas = depthBytes && shouldRenderMask
       ? depthToHeatmapCanvas(depthBytes, res.width, res.height, reuseMaskCanvas)
       : null;
 
@@ -696,6 +697,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
       height,
       lang,
       silent: Boolean(opts.silent),
+      liveMode: Boolean(opts.liveMode),
     },
     input.transfers,
     onProgress

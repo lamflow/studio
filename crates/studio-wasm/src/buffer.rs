@@ -255,6 +255,6 @@ pub fn audio_sample_rate(pkt: &Packet, fallback: u32) -> u32 {
 
 #[inline(always)]
 pub fn clamp_u8(v: f32) -> u8 {
-    // Branchless clamp + round-to-nearest; lowers to f32.max/min + f32.nearest + trunc_sat
+    // Clamp to [0, 255] before rounding half-away-from-zero and saturating to u8.
     v.max(0.0).min(255.0).round() as u8
 }
