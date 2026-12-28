@@ -670,6 +670,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
       width,
       height,
       lang,
+      silent: Boolean(opts.silent),
     },
     [rgbaCopy.buffer],
     onProgress

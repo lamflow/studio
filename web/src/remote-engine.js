@@ -5,7 +5,7 @@ const STORAGE_TOKEN_KEY = "lmflow_studio_engine_token";
 export const DEFAULT_REMOTE_ENDPOINT = "http://127.0.0.1:8787";
 
 export const STUDIO_CLIENT_PROTOCOL_MAJOR = 1;
-export const STUDIO_CLIENT_PROTOCOL_SEMVER = "1.1.0";
+export const STUDIO_CLIENT_PROTOCOL_SEMVER = "1.2.0";
 
 const listeners = new Set();
 
@@ -518,24 +518,29 @@ export async function submitRemoteJob({
   yaml,
   params = {},
   uploadId = null,
+  uploads = null,
   outputName = "output.mp4",
 }) {
   if (engineState.status !== "connected") {
     throw new Error("尚未连接本机或远程 LMFlow 引擎");
   }
+  const payload = {
+    pipeline,
+    yaml,
+    params,
+    upload_id: uploadId ?? uploads?.input ?? null,
+    output_name: outputName,
+    trace: true,
+    diag_dot: true,
+  };
+  if (uploads && typeof uploads === "object" && Object.keys(uploads).length > 0) {
+    payload.uploads = uploads;
+  }
   return fetchJson(buildRemoteUrl("/v1/jobs"), {
     method: "POST",
     mode: "cors",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      pipeline,
-      yaml,
-      params,
-      upload_id: uploadId,
-      output_name: outputName,
-      trace: true,
-      diag_dot: true,
-    }),
+    body: JSON.stringify(payload),
   });
 }
 

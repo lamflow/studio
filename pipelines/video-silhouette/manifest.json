@@ -1,220 +1,250 @@
 {
   "slug": "video-silhouette",
   "order": 10,
-  "name": "视频发丝剪影 PPL",
-  "nameEn": "Video Silhouette PPL",
-  "shortName": "视频发丝剪影",
-  "shortNameEn": "Video Silhouette",
+  "name": "视频发丝级剪影（含原声）",
+  "nameEn": "Video Hair Silhouette (With Audio)",
   "category": "video",
-  "categoryLabel": "视频",
-  "categoryLabelEn": "Video",
-  "featured": false,
-  "supportsWebcam": false,
-  "runtimeBadge": "本机 / 远程引擎",
-  "runtimeBadgeEn": "Native Engine",
+  "summary": "逐帧 AI 抠像 + 导向滤波发丝精修，同步直通原声音轨封装有声 MP4",
+  "summaryEn": "Frame-by-frame AI matting + Guided Filter silhouette with preserved audio track via MediaMux",
+  "heroDesc": "将发丝级剪影算子图扩展至完整视频流：视频支路经由 VideoDecode → AI 抠像 → 导向滤波 → 剪影合成 → VideoEncode，同时旁路保留原视频音轨并在 MediaMux 中合流输出完整有声 MP4。",
+  "heroDescEn": "Scales hair-level silhouette compositing to full video streams: decodes frames through GPU matting, Guided Filter refinement, and silhouette encoding while passing the original audio stream straight into MediaMux for a complete MP4 with sound.",
+  "badge": "Video AI · A/V MP4",
+  "runtimeLabel": "本机 / 远程引擎",
+  "runtimeLabelEn": "Native Engine",
   "runtimeTone": "amber",
   "runtimes": [
     "backend"
   ],
   "defaultRuntime": "backend",
-  "nodeCountLabel": "7 节点 · 视频",
-  "nodeCountLabelEn": "7 Nodes · Video",
-  "supportsMaskView": false,
+  "requiresAiModel": false,
   "defaultSample": null,
-  "summary": "结合官方视频编解码插件与人像抠像算子，连接本机或远程 GPU 引擎完成整段视频逐帧抠像、发丝精修与剪影重编码。",
-  "summaryEn": "End-to-end native video matting, hair-edge GuidedFilter refinement & silhouette re-encoding on your local or GPU lmflow engine.",
-  "heroTitle": "视频逐帧发丝剪影管线",
-  "heroTitleEn": "Frame-by-Frame Video Hair Silhouette",
-  "heroDesc": "基于官方视频插件（VideoFileRead / VideoDecode / VideoEncode / VideoFileWrite）串联人像抠像与发丝剪影算子，需在引擎侧加载人像抠像算子插件后运行。",
-  "heroDescEn": "Chains LMFlow's official FFmpeg plugin with portrait matting & hair-silhouette kernels on a local or remote lmflow studio server.",
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "tags": [
+    "Video",
+    "Silhouette",
+    "ONNX",
+    "MediaMux",
+    "Native CLI"
+  ],
   "cliExample": "lmflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4",
   "defaults": {
+    "codec": "auto",
+    "output_codec": "h264",
     "model": "modnet_fp32",
-    "codec": "h264",
-    "bg_preset": "sunset",
-    "fg_color": "#090b10",
-    "refine_radius": 4
+    "refine_radius": 4,
+    "fg_color": "#0b0d14",
+    "bg_preset": "sunset"
   },
   "controls": [
     {
-      "key": "model",
-      "type": "model",
-      "label": "抠像模型",
-      "labelEn": "Matting Model"
-    },
-    {
       "key": "codec",
       "type": "chips",
-      "label": "视频编解码格式",
-      "labelEn": "Video Codec",
+      "label": "输入视频编码",
+      "labelEn": "Input Codec",
       "options": [
         {
+          "value": "auto",
+          "label": "自动探测",
+          "labelEn": "Auto Detect"
+        },
+        {
           "value": "h264",
-          "label": "H.264 / AVC",
-          "labelEn": "H.264 / AVC"
+          "label": "H.264"
         },
         {
           "value": "h265",
-          "label": "H.265 / HEVC",
-          "labelEn": "H.265 / HEVC"
+          "label": "H.265"
+        }
+      ]
+    },
+    {
+      "key": "output_codec",
+      "type": "chips",
+      "label": "输出视频编码",
+      "labelEn": "Output Codec",
+      "options": [
+        {
+          "value": "h264",
+          "label": "H.264 MP4"
+        },
+        {
+          "value": "h265",
+          "label": "H.265 MP4"
+        }
+      ]
+    },
+    {
+      "key": "model",
+      "type": "chips",
+      "label": "本机推理模型",
+      "labelEn": "Native AI Model",
+      "options": [
+        {
+          "value": "modnet_fp32",
+          "label": "MODNet FP32"
+        },
+        {
+          "value": "rmbg14",
+          "label": "RMBG-1.4"
         }
       ]
     },
     {
       "key": "bg_preset",
       "type": "chips",
-      "label": "视频背景风格",
-      "labelEn": "Backdrop Style",
+      "label": "背景风格",
+      "labelEn": "Backdrop",
       "options": [
         {
           "value": "sunset",
-          "label": "日落暖橙",
-          "labelEn": "Warm Sunset"
+          "label": "落日渐变",
+          "labelEn": "Sunset"
         },
         {
-          "value": "film",
-          "label": "极简暖白",
-          "labelEn": "Gallery Paper"
+          "value": "paper",
+          "label": "纸张白",
+          "labelEn": "Paper"
         },
         {
-          "value": "neon",
-          "label": "深海蓝紫",
-          "labelEn": "Deep Indigo"
+          "value": "gold",
+          "label": "鎏金",
+          "labelEn": "Gold"
         },
         {
-          "value": "green",
-          "label": "绿幕导出",
-          "labelEn": "Green Screen"
+          "value": "transparent",
+          "label": "透明通道",
+          "labelEn": "Alpha"
         }
-      ]
-    },
-    {
-      "key": "fg_color",
-      "type": "swatches",
-      "label": "剪影主色",
-      "labelEn": "Silhouette Ink",
-      "swatches": [
-        "#090b10",
-        "#1e1b4b",
-        "#7f1d1d",
-        "#0f766e",
-        "#f8fafc"
       ]
     },
     {
       "key": "refine_radius",
       "type": "range",
-      "label": "发丝引导滤波半径",
-      "labelEn": "Guided Filter Radius",
+      "label": "发丝导向半径",
+      "labelEn": "Hair Radius",
       "min": 1,
-      "max": 10,
+      "max": 12,
       "step": 1,
       "unit": "px"
     }
   ],
   "dag": {
-    "summary": "原生后端视频流 · VideoFileRead → VideoDecode → HumanMatting → MaskRefine → Silhouette → VideoEncode → VideoFileWrite",
-    "summaryEn": "Native Video DAG · VideoFileRead → VideoDecode → HumanMatting → MaskRefine → Silhouette → VideoEncode → VideoFileWrite",
+    "width": 820,
+    "height": 170,
     "nodes": [
       {
         "id": "read",
-        "title": "读取视频",
-        "titleEn": "Read Video",
+        "title": "读取源视频",
+        "titleEn": "VideoFileRead",
         "kernel": "VideoFileRead",
         "kind": "io",
-        "x": 12,
-        "y": 50
+        "x": 14,
+        "y": 54
       },
       {
         "id": "decode",
         "title": "视频解码",
-        "titleEn": "Decode",
+        "titleEn": "VideoDecode",
         "kernel": "VideoDecode",
-        "kind": "io",
-        "x": 176,
-        "y": 50
+        "kind": "lmflow",
+        "x": 148,
+        "y": 20
       },
       {
         "id": "matte",
-        "title": "AI 人像抠像",
-        "titleEn": "AI Matting",
+        "title": "AI 抠像",
+        "titleEn": "HumanMatting",
         "kernel": "HumanMattingKernel",
         "kind": "onnx",
-        "x": 340,
-        "y": 50
+        "x": 282,
+        "y": 20
       },
       {
         "id": "refine",
-        "title": "发丝引导滤波",
-        "titleEn": "Mask Refine",
+        "title": "发丝导向滤波",
+        "titleEn": "MaskRefine",
         "kernel": "MaskRefineKernel",
         "kind": "lmflow",
-        "x": 504,
-        "y": 50
+        "x": 416,
+        "y": 20
       },
       {
-        "id": "sil",
-        "title": "剪影渲染",
-        "titleEn": "Silhouette",
+        "id": "silhouette",
+        "title": "剪影合成",
+        "titleEn": "BlackSilhouette",
         "kernel": "BlackSilhouetteKernel",
         "kind": "lmflow",
-        "x": 668,
-        "y": 50
+        "x": 416,
+        "y": 100
       },
       {
         "id": "encode",
-        "title": "视频重编码",
-        "titleEn": "Encode",
+        "title": "视频编码",
+        "titleEn": "VideoEncode",
         "kernel": "VideoEncode",
-        "kind": "io",
-        "x": 832,
-        "y": 50
+        "kind": "lmflow",
+        "x": 550,
+        "y": 100
+      },
+      {
+        "id": "mux",
+        "title": "音视频合流",
+        "titleEn": "MediaMux",
+        "kernel": "MediaMux",
+        "kind": "lmflow",
+        "x": 684,
+        "y": 54
       },
       {
         "id": "write",
-        "title": "写入视频",
-        "titleEn": "Write File",
+        "title": "写出 MP4",
+        "titleEn": "VideoFileWrite",
         "kernel": "VideoFileWrite",
         "kind": "io",
-        "x": 996,
-        "y": 50
+        "x": 684,
+        "y": 122
       }
     ],
     "edges": [
       {
         "from": "read",
-        "to": "decode",
-        "port": "raw_bytes"
+        "to": "decode"
       },
       {
         "from": "decode",
-        "to": "matte",
-        "port": "frame"
+        "to": "matte"
+      },
+      {
+        "from": "decode",
+        "to": "refine"
       },
       {
         "from": "matte",
-        "to": "refine",
-        "port": "matte"
+        "to": "refine"
       },
       {
         "from": "refine",
-        "to": "sil",
-        "port": "alpha"
+        "to": "silhouette"
       },
       {
-        "from": "sil",
-        "to": "encode",
-        "port": "out_frame"
+        "from": "silhouette",
+        "to": "encode"
       },
       {
         "from": "encode",
-        "to": "write",
-        "port": "out_bytes"
+        "to": "mux"
+      },
+      {
+        "from": "read",
+        "to": "mux"
+      },
+      {
+        "from": "mux",
+        "to": "write"
       }
     ]
-  },
-  "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
   }
 }

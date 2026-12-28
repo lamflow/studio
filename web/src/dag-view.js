@@ -30,8 +30,17 @@ export function renderDagSvg(container, dag, state = {}) {
   const skippedSet = skippedIds instanceof Set ? skippedIds : new Set(skippedIds || []);
   const nodeMap = new Map(dag.nodes.map((n) => [n.id, n]));
   const hasBackEdge = (dag.edges || []).some((e) => e.backEdge || e.from === e.to);
+  const isBypassEdge = (a, b) =>
+    Math.abs(a.y - b.y) < 10 &&
+    b.x > a.x + NODE_W + 40 &&
+    dag.nodes.some((n) => n.id !== a.id && n.id !== b.id && Math.abs(n.y - a.y) < 28 && n.x > a.x && n.x < b.x);
+  const hasBypassEdge = (dag.edges || []).some((e) => {
+    const a = nodeMap.get(e.from);
+    const b = nodeMap.get(e.to);
+    return a && b && !e.backEdge && e.from !== e.to && isBypassEdge(a, b);
+  });
   const maxX = Math.max(...dag.nodes.map((n) => n.x)) + NODE_W + 24;
-  const maxY = Math.max(...dag.nodes.map((n) => n.y)) + NODE_H + (hasBackEdge ? 52 : 18);
+  const maxY = Math.max(...dag.nodes.map((n) => n.y)) + NODE_H + (hasBackEdge || hasBypassEdge ? 54 : 18);
 
   const edgesHtml = (dag.edges || [])
     .map((e) => {
@@ -54,6 +63,23 @@ export function renderDagSvg(container, dag, state = {}) {
         return (
           '<path class="dag-edge back-edge ' + (isActive ? "active" : "") + '" d="' + path + '" marker-end="url(#dagArrowBack)" />' +
           '<text class="dag-port-label back-label" x="' + mx + '" y="' + my + '" text-anchor="middle">' + escapeXml(e.port || "back_edges") + "</text>"
+        );
+      }
+
+      if (isBypassEdge(a, b)) {
+        const x1 = a.x + NODE_W * 0.72;
+        const y1 = a.y + NODE_H;
+        const x2 = b.x + NODE_W * 0.28;
+        const y2 = b.y + NODE_H;
+        const dropY = Math.max(y1, y2) + 38;
+        const path = "M " + x1 + " " + y1 + " C " + (x1 + 24) + " " + dropY + ", " + (x2 - 24) + " " + dropY + ", " + x2 + " " + y2;
+        const mx = (x1 + x2) / 2;
+        const my = dropY + 7;
+        const isActive = !isSkipped && (activeNodeId === e.to || (doneIds.has(e.from) && doneIds.has(e.to)));
+        const edgeCls = isSkipped ? "skipped" : isActive ? "active" : "";
+        return (
+          '<path class="dag-edge ' + edgeCls + '" d="' + path + '" marker-end="url(#dagArrow)" />' +
+          '<text class="dag-port-label ' + (isSkipped ? "skipped" : "") + '" x="' + mx + '" y="' + my + '" text-anchor="middle">' + escapeXml(e.port) + "</text>"
         );
       }
 

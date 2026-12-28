@@ -1,35 +1,38 @@
 {
   "slug": "video-transcode",
   "order": 9,
-  "name": "视频编解码转码 PPL",
-  "nameEn": "Video Transcode PPL",
-  "shortName": "视频转码",
-  "shortNameEn": "Video Transcode",
+  "name": "视频硬件转码（保留音轨）",
+  "nameEn": "Video Transcode (Audio-Preserving MP4)",
   "category": "video",
-  "categoryLabel": "视频",
-  "categoryLabelEn": "Video",
-  "featured": false,
-  "supportsWebcam": false,
-  "runtimeBadge": "本机引擎 · 即开即跑",
-  "runtimeBadgeEn": "Native Engine · Ready",
-  "runtimeTone": "amber",
+  "summary": "双支路并发转码 H.264/HEVC 并直通原声音轨，MediaMux 封装完整有声 MP4",
+  "summaryEn": "Dual-branch H.264/HEVC transcode with original audio passthrough via MediaMux MP4",
+  "heroDesc": "基于官方 FFmpeg 视频插件的双支路并行图：视频帧在 codec 线程池完成解码与 H.264 / H.265 重编码，同时原文件音轨通过旁路分支直通 MediaMux（无声视频自动兼容），一键导出完整可播放的有声 MP4。",
+  "heroDescEn": "Dual-branch native graph powered by official FFmpeg video kernels: decodes and re-encodes video frames into H.264 / HEVC on the codec thread pool while routing the source audio stream directly into MediaMux (gracefully handling silent clips) for a complete playable MP4.",
+  "badge": "Video · A/V MP4",
+  "runtimeLabel": "本机 / 远程引擎",
+  "runtimeLabelEn": "Native Engine",
+  "runtimeTone": "sky",
   "runtimes": [
     "backend"
   ],
   "defaultRuntime": "backend",
-  "nodeCountLabel": "4 节点 · 视频",
-  "nodeCountLabelEn": "4 Nodes · Video",
-  "supportsMaskView": false,
+  "requiresAiModel": false,
   "defaultSample": null,
-  "summary": "连接本机 lmflow studio 与内置视频插件即可直接运行：读取视频流、解码帧、按目标编码格式重编码并封装 MP4 回传播放。",
-  "summaryEn": "Connect your local lmflow studio bridge with the official FFmpeg video plugin to decode, transcode (H.264/H.265), and stream MP4 back live.",
-  "heroTitle": "视频编解码转码管线",
-  "heroTitleEn": "Native FFmpeg Video Transcode",
-  "heroDesc": "基于 LMFlow 官方视频插件（VideoFileRead → VideoDecode → VideoEncode → VideoFileWrite），连接本机 lmflow studio 引擎后可直接上传 MP4 实时转码并在页面流式回放成品。",
-  "heroDescEn": "Runs LMFlow's official FFmpeg plugin (VideoFileRead → VideoDecode → VideoEncode → VideoFileWrite) via lmflow studio with real Chrome Trace waterfall profiling.",
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "tags": [
+    "Video",
+    "FFmpeg",
+    "H.264",
+    "HEVC",
+    "MediaMux",
+    "Audio-Preserving"
+  ],
   "cliExample": "lmflow run pipelines/video-transcode/graph.yaml -- input=clip.mp4 output=transcoded.mp4",
   "defaults": {
-    "input_format": "h264",
+    "input_format": "auto",
     "output_format": "h264"
   },
   "controls": [
@@ -40,97 +43,110 @@
       "labelEn": "Input Codec",
       "options": [
         {
+          "value": "auto",
+          "label": "自动探测",
+          "labelEn": "Auto Detect"
+        },
+        {
           "value": "h264",
-          "label": "H.264 / AVC",
-          "labelEn": "H.264 / AVC"
+          "label": "H.264 (AVC)"
         },
         {
           "value": "h265",
-          "label": "H.265 / HEVC",
-          "labelEn": "H.265 / HEVC"
+          "label": "H.265 (HEVC)"
         }
       ]
     },
     {
       "key": "output_format",
       "type": "chips",
-      "label": "输出视频编码 (MP4)",
-      "labelEn": "Output Codec (MP4)",
+      "label": "输出视频编码",
+      "labelEn": "Output Codec",
       "options": [
         {
           "value": "h264",
-          "label": "H.264（通用播放）",
-          "labelEn": "H.264 (Universal)"
+          "label": "H.264 MP4（通用播放）",
+          "labelEn": "H.264 MP4 (Universal)"
         },
         {
           "value": "h265",
-          "label": "H.265（高压缩率）",
-          "labelEn": "H.265 (High Efficiency)"
+          "label": "H.265 MP4（高压缩）",
+          "labelEn": "H.265 MP4 (HEVC)"
         }
       ]
     }
   ],
   "dag": {
-    "summary": "原生后端视频管线 · VideoFileRead → VideoDecode → VideoEncode → VideoFileWrite",
-    "summaryEn": "Native Video Pipeline · VideoFileRead → VideoDecode → VideoEncode → VideoFileWrite",
+    "width": 780,
+    "height": 158,
     "nodes": [
       {
         "id": "read",
-        "title": "读取视频文件",
-        "titleEn": "Read Video",
+        "title": "读取源视频",
+        "titleEn": "VideoFileRead",
         "kernel": "VideoFileRead",
         "kind": "io",
-        "x": 20,
-        "y": 50
+        "x": 18,
+        "y": 46
       },
       {
         "id": "decode",
-        "title": "视频逐帧解码",
-        "titleEn": "Video Decode",
+        "title": "解码视频帧",
+        "titleEn": "VideoDecode",
         "kernel": "VideoDecode",
         "kind": "lmflow",
-        "x": 214,
-        "y": 50
+        "x": 170,
+        "y": 18
       },
       {
         "id": "encode",
-        "title": "重编码 MP4",
-        "titleEn": "Encode MP4",
+        "title": "重编码视频",
+        "titleEn": "VideoEncode",
         "kernel": "VideoEncode",
         "kind": "lmflow",
-        "x": 408,
-        "y": 50
+        "x": 326,
+        "y": 18
+      },
+      {
+        "id": "mux",
+        "title": "音视频合流 MP4",
+        "titleEn": "MediaMux (MP4)",
+        "kernel": "MediaMux",
+        "kind": "lmflow",
+        "x": 482,
+        "y": 46
       },
       {
         "id": "write",
-        "title": "写入输出视频",
-        "titleEn": "Write Output",
+        "title": "写出有声 MP4",
+        "titleEn": "VideoFileWrite",
         "kernel": "VideoFileWrite",
         "kind": "io",
-        "x": 602,
-        "y": 50
+        "x": 636,
+        "y": 46
       }
     ],
     "edges": [
       {
         "from": "read",
-        "to": "decode",
-        "port": "raw_bytes"
+        "to": "decode"
       },
       {
         "from": "decode",
-        "to": "encode",
-        "port": "frame"
+        "to": "encode"
       },
       {
         "from": "encode",
-        "to": "write",
-        "port": "out_bytes"
+        "to": "mux"
+      },
+      {
+        "from": "read",
+        "to": "mux"
+      },
+      {
+        "from": "mux",
+        "to": "write"
       }
     ]
-  },
-  "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
   }
 }
