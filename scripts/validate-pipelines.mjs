@@ -795,6 +795,28 @@ export function validatePipelinesDir(pipelinesDir = defaultPipelinesDir) {
       }
     }
 
+    if (manifest.extraInputs !== undefined) {
+      if (!Array.isArray(manifest.extraInputs)) {
+        fail(slugDir, "manifest.extraInputs must be an array when present.");
+      } else {
+        const seenExtra = new Set();
+        for (const inp of manifest.extraInputs) {
+          if (!inp || typeof inp !== "object" || !inp.key || !inp.label) {
+            fail(slugDir, "extraInputs entry missing key/label: " + JSON.stringify(inp));
+            continue;
+          }
+          if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(inp.key) || inp.key === "input" || inp.key === "output") {
+            fail(slugDir, "Invalid extraInputs key: " + inp.key);
+          }
+          if (seenExtra.has(inp.key)) fail(slugDir, "Duplicate extraInputs key: " + inp.key);
+          seenExtra.add(inp.key);
+          if (inp.kind && !VALID_CATEGORIES.has(inp.kind)) {
+            fail(slugDir, "Invalid extraInputs kind: " + inp.kind);
+          }
+        }
+      }
+    }
+
     if (!manifest.dag || !Array.isArray(manifest.dag.nodes) || !Array.isArray(manifest.dag.edges)) {
       fail(slugDir, "manifest.dag must have nodes[] and edges[].");
     } else {

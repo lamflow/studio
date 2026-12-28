@@ -1,4 +1,8 @@
-# LMFlow Studio — Preset PPL: Video Transcode (/studio/video-transcode)
+# LMFlow Studio — Preset PPL: Video Transcode + Audio Passthrough (/studio/video-transcode)
+# Dual-branch LMFlow graph: re-encodes the video track on the codec ThreadPoolExecutor
+# while bypassing audio decoding directly into MediaMux (optional_audio: true) to output
+# a complete MP4 with preserved original audio (and graceful fallback for silent clips).
+#
 # Start local/remote engine with the official FFmpeg video plugin and auto-open Studio:
 #   LMFLOW_KERNEL_PATH=/path/to/video-plugin lmflow studio --open
 # Or run directly via native lmflow CLI:
@@ -25,9 +29,17 @@ nodes:
     kernel: VideoEncode
     executor: codec
     input_ports: [frame]
-    output_ports: [out_bytes]
+    output_ports: [enc_video]
     options:
       format: "{{output_format}}"
+  - name: mux
+    kernel: MediaMux
+    executor: io
+    input_ports: [enc_video, raw_bytes]
+    output_ports: [out_bytes]
+    options:
+      format: mp4
+      optional_audio: true
   - name: write
     kernel: VideoFileWrite
     executor: io

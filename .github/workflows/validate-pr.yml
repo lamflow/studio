@@ -44,6 +44,9 @@ jobs:
       - name: Run stateful streaming audio & voice-changer DSP tests
         run: npm run test:audio
 
+      - name: Run browser Video+Audio dual-branch & MP4 mux regression tests
+        run: npm run test:av
+
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
         with:

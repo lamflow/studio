@@ -1,6 +1,9 @@
-# LMFlow Studio — Preset PPL: Video Silhouette (/studio/video-silhouette)
-# Combines official FFmpeg video kernels (VideoFileRead / VideoDecode / VideoEncode / VideoFileWrite)
-# with human matting + hair silhouette kernels on your local/remote lmflow studio engine:
+# LMFlow Studio — Preset PPL: Video Hair Silhouette + Audio Passthrough (/studio/video-silhouette)
+# Dual-branch multimodal native graph: runs per-frame GPU human matting, guided hair
+# refinement, and silhouette compositing on the video branch while preserving the original
+# audio track via MediaMux (optional_audio: true) into a playable MP4.
+#
+# Start local/remote engine and auto-open Studio:
 #   lmflow studio --open
 # Or run directly via native lmflow CLI:
 #   lmflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4
@@ -49,9 +52,17 @@ nodes:
     kernel: VideoEncode
     executor: io
     input_ports: [out_frame]
+    output_ports: [enc_video]
+    options:
+      format: "{{output_codec}}"
+  - name: mux
+    kernel: MediaMux
+    executor: io
+    input_ports: [enc_video, raw_bytes]
     output_ports: [out_bytes]
     options:
-      format: "{{codec}}"
+      format: mp4
+      optional_audio: true
   - name: write
     kernel: VideoFileWrite
     executor: io

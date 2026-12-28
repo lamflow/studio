@@ -1,0 +1,50 @@
+# LMFlow Studio — Browser Video + Audio Dual-Branch Pipeline (/studio/video-av-studio)
+# Runs 100% locally in the browser via LMFlow WASM + lazy JS kernels (zero native install).
+# Video frame branch (video_fx) + Audio PCM branch (a_gate -> a_fx -> a_master) run in real
+# lmflow::Graph instances, synchronized with Web Audio + Canvas MediaRecorder MP4/WebM export.
+stats: full
+executors:
+  - { name: video_wasm, type: DelegatingExecutor }
+  - { name: audio_wasm, type: DelegatingExecutor }
+
+input_ports: [rgba, audio]
+output_ports: [video_out, audio_out]
+
+nodes:
+  - name: video_fx
+    kernel: AvVideoStylize
+    executor: video_wasm
+    input_ports: [rgba]
+    output_ports: [video_out]
+    options:
+      style: {{video_style}}
+      intensity: {{video_intensity}}
+      audio_reactive: {{audio_reactive}}
+      audio_level: 0.35
+      frame_progress: 0.0
+
+  - name: a_gate
+    kernel: AvAudioNoiseGate
+    executor: audio_wasm
+    input_ports: [audio]
+    output_ports: [clean_audio]
+    options:
+      gate_db: {{gate_db}}
+
+  - name: a_fx
+    kernel: AvAudioVoiceFx
+    executor: audio_wasm
+    input_ports: [clean_audio]
+    output_ports: [fx_audio]
+    options:
+      preset: {{audio_preset}}
+      pitch_semitones: {{pitch_semitones}}
+
+  - name: a_master
+    kernel: AvAudioMaster
+    executor: audio_wasm
+    input_ports: [fx_audio]
+    output_ports: [audio_out]
+    options:
+      gain_db: {{audio_gain_db}}
+      ceiling_db: -0.8

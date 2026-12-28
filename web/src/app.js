@@ -26,6 +26,12 @@ import {
 } from "./audio-utils.js";
 import { StudioAudioController } from "./audio-controller.js";
 import {
+  AV_SAMPLES,
+  AvStudioController,
+  buildAvAudioSubgraphYaml,
+  mergeAvDualTelemetry,
+} from "./av-studio-controller.js";
+import {
   EXPORT_FORMATS,
   formatByteSize,
   buildExportCanvas,
@@ -85,6 +91,33 @@ import {
 const $ = (id) => document.getElementById(id);
 const webcam = new WebcamController();
 const audioCtrl = new StudioAudioController();
+let avCtrl = null;
+
+function isBrowserAvPipeline(ppl) {
+  return Boolean(ppl && ppl.category === "video" && ppl.defaultRuntime === "wasm");
+}
+
+function isNativeVideoPipeline(ppl) {
+  return Boolean(ppl && ppl.category === "video" && ppl.defaultRuntime !== "wasm");
+}
+
+function getAvCtrl() {
+  if (!avCtrl) {
+    avCtrl = new AvStudioController({
+      displayCanvas: $("avCanvas"),
+      onTimeUpdate: (cur, dur) => {
+        state.avPlayProgress = dur > 0 ? Math.min(1, Math.max(0, cur / dur)) : 0;
+        const tc = $("avTimecode");
+        if (tc) tc.textContent = formatAudioTime(cur) + " / " + formatAudioTime(dur);
+        redrawAvWaveform();
+      },
+      onPlayState: () => {
+        syncAvStageUi();
+      },
+    });
+  }
+  return avCtrl;
+}
 
 const state = {
   // Routing
@@ -156,10 +189,16 @@ const state = {
   audioMonitorEnabled: false,
   audioLastChunkMs: null,
   audioLivePeaks: null,
+  // Browser Video + Audio dual-branch workbench state (zero server)
+  avSampleId: "podcast_reel",
+  avPlayProgress: 0,
+  avExporting: false,
+  avMicRecording: false,
   // Live webcam state
   webcamActive: false,
   webcamPaused: false,
   webcamRecording: false,
+  webcamRecordAudio: true,
   webcamRecordElapsedMs: 0,
   lastWebcamInspectorRefresh: 0,
   // Local/remote lmflow studio video execution state
@@ -248,7 +287,7 @@ function updateRuntimeBadgeUi() {
   let label = t("enginePreparing");
   let shortLabel = t("enginePreparingShort");
 
-  if (remoteConnected && state.ppl?.category === "video") {
+  if (remoteConnected && isNativeVideoPipeline(state.ppl)) {
     label = t("engineRemoteVersion", { version: remote.capabilities?.version || "" }).trim();
     shortLabel = t("engineRemoteShort");
   } else if (remoteConnected) {
@@ -757,6 +796,7 @@ function syncRouteView(slug, searchOverride = null) {
   const prevSlug = state.activeSlug;
   stopWebcam(true);
   stopAudioWorkbench(true);
+  stopAvStudioWorkbench(true);
 
   if (prevSlug !== slug) {
     state.runToken += 1;
@@ -974,6 +1014,58 @@ async function renderCardThumbnail(canvas, ppl) {
   if (ppl.category === "video") {
     ctx.fillStyle = "#0f1522";
     ctx.fillRect(0, 0, w, h);
+    if (ppl.slug === "video-av-studio") {
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, "#0b1120");
+      bg.addColorStop(0.55, "#1e1b4b");
+      bg.addColorStop(1, "#064e3b");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      const fx = 16;
+      const fy = 14;
+      const fw = w - 32;
+      const fh = Math.round(h * 0.56);
+      const frameGrad = ctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
+      frameGrad.addColorStop(0, "#0f172a");
+      frameGrad.addColorStop(0.5, "#312e81");
+      frameGrad.addColorStop(1, "#0f766e");
+      ctx.fillStyle = frameGrad;
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.strokeStyle = "rgba(52,211,153,0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(fx, fy, fw, fh);
+      const sx = fx + fw * 0.24;
+      const sy = fy + fh * 0.5;
+      ctx.fillStyle = "rgba(251,191,36,0.92)";
+      ctx.beginPath();
+      ctx.arc(sx, sy, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(52,211,153,0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "700 13.5px system-ui, sans-serif";
+      ctx.fillText("VIDEO + AUDIO", fx + fw * 0.42, fy + fh * 0.45);
+      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText("BROWSER WASM · ZERO SERVER", fx + fw * 0.42, fy + fh * 0.66);
+      const wy = fy + fh + 10;
+      const wh = h - wy - 14;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.fillRect(fx, wy, fw, wh);
+      ctx.strokeStyle = "rgba(99, 102, 241, 0.35)";
+      ctx.strokeRect(fx, wy, fw, wh);
+      const midY = wy + wh / 2;
+      for (let i = 0; i < 48; i++) {
+        const bx = fx + 8 + (i / 48) * (fw - 16);
+        const amp = (0.25 + 0.75 * Math.abs(Math.sin(i * 0.42) * Math.cos(i * 0.17))) * (wh * 0.4);
+        ctx.fillStyle = i % 2 === 0 ? "#34d399" : "#38bdf8";
+        ctx.fillRect(bx, midY - amp, 3.2, amp * 2);
+      }
+      return;
+    }
     if (ppl.slug === "video-transcode") {
       const bg = ctx.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, "#0b1220");
@@ -1352,6 +1444,16 @@ function syncWebcamUi() {
     $("webcamLiveBadge").classList.toggle("paused", state.webcamPaused);
     $("webcamLiveText").textContent = state.webcamPaused ? t("webcamPausedBadge") : t("webcamLiveBadge");
     $("webcamPauseBtn").textContent = state.webcamPaused ? t("webcamResumeBtn") : t("webcamPauseBtn");
+    const micBtn = $("webcamMicBtn");
+    if (micBtn) {
+      micBtn.classList.toggle("hidden", !hasRecordingSupport());
+      micBtn.classList.toggle("active", state.webcamRecordAudio);
+      micBtn.setAttribute("aria-pressed", String(state.webcamRecordAudio));
+      micBtn.disabled = state.webcamRecording;
+      micBtn.title = t("webcamMicTitle");
+      const micTxt = $("webcamMicText");
+      if (micTxt) micTxt.textContent = state.webcamRecordAudio ? t("webcamMicOn") : t("webcamMicOff");
+    }
     const recBtn = $("webcamRecordBtn");
     if (recBtn) {
       recBtn.classList.toggle("hidden", !hasRecordingSupport());
@@ -1365,7 +1467,7 @@ function syncWebcamUi() {
   syncSidebarCtaUi();
 }
 
-function toggleWebcamRecording() {
+async function toggleWebcamRecording() {
   if (!state.webcamActive) return;
   if (!hasRecordingSupport()) {
     showToast(t("toastRecUnsupported"));
@@ -1380,9 +1482,10 @@ function toggleWebcamRecording() {
   }
   try {
     const targetCanvas = $("afterCanvas");
-    webcam.startRecording(targetCanvas, {
+    const recInfo = await webcam.startRecording(targetCanvas, {
       fps: 30,
       maxDurationMs: 60000,
+      includeAudio: state.webcamRecordAudio,
       onTick: ({ elapsedMs }) => {
         state.webcamRecording = true;
         state.webcamRecordElapsedMs = elapsedMs;
@@ -1397,16 +1500,28 @@ function toggleWebcamRecording() {
         syncWebcamUi();
         if (res?.blob && res.blob.size > 0) {
           const slug = state.ppl?.slug || "live";
-          const filename = `lmflow-${slug}-live.${res.ext}`;
+          const filename = "lmflow-" + slug + "-live." + res.ext;
           triggerBlobDownload(res.blob, filename);
-          showToast(t("toastRecSaved", { name: filename, size: formatByteSize(res.blob.size) }));
+          showToast(
+            t(res.hasAudio ? "toastRecSavedWithAudio" : "toastRecSaved", {
+              name: filename,
+              size: formatByteSize(res.blob.size),
+            })
+          );
         }
       },
     });
+    if (!recInfo) return;
     state.webcamRecording = true;
     state.webcamRecordElapsedMs = 0;
     syncWebcamUi();
-    showToast(t("toastRecStarted"));
+    if (recInfo.audioFallbackReason) {
+      showToast(t("toastRecAudioFallback"));
+    } else if (recInfo.hasAudio) {
+      showToast(t("toastRecStartedWithAudio", { fmt: recInfo.ext.toUpperCase() }));
+    } else {
+      showToast(t("toastRecStarted"));
+    }
   } catch (err) {
     state.webcamRecording = false;
     syncWebcamUi();
@@ -1563,7 +1678,26 @@ function syncSidebarCtaUi() {
     return;
   }
 
-  if (ppl.category === "video") {
+  if (isBrowserAvPipeline(ppl)) {
+    copyImgBtn?.classList.add("hidden");
+    genBtn.dataset.ctaAction = "av-export";
+    if (state.avExporting) {
+      genBtn.textContent = t("ctaAvExporting");
+      genBtn.disabled = true;
+    } else if (state.running) {
+      genBtn.textContent = t("ctaAvProcessing");
+      genBtn.disabled = true;
+    } else {
+      genBtn.textContent = t("ctaAvExportVideo");
+      genBtn.disabled = false;
+    }
+    expBtn.textContent = t("avReprocessBtn");
+    expBtn.dataset.ctaAction = "av-reprocess";
+    expBtn.classList.toggle("hidden", state.avExporting);
+    return;
+  }
+
+  if (isNativeVideoPipeline(ppl)) {
     copyImgBtn?.classList.add("hidden");
     const connected = getRemoteEngineState().status === "connected";
     genBtn.dataset.ctaAction = "video-run";
@@ -1703,27 +1837,38 @@ function openPipeline(ppl, searchStr) {
   updateRuntimeBadgeUi();
   syncWebcamUi();
 
-  const isVideo = ppl.category === "video";
+  const isNativeVideo = isNativeVideoPipeline(ppl);
+  const isBrowserAv = isBrowserAvPipeline(ppl);
   const isAudio = ppl.category === "audio";
-  $("imageStage").classList.toggle("hidden", isVideo || isAudio);
-  $("videoStage").classList.toggle("hidden", !isVideo);
+  $("imageStage").classList.toggle("hidden", isNativeVideo || isBrowserAv || isAudio);
+  $("videoStage").classList.toggle("hidden", !isNativeVideo);
   $("audioStage")?.classList.toggle("hidden", !isAudio);
-  if (isVideo) {
+  $("avStage")?.classList.toggle("hidden", !isBrowserAv);
+  if (isNativeVideo) {
     syncVideoStageUi();
+  } else if (isBrowserAv) {
+    syncAvStageUi();
   } else if (isAudio) {
     syncAudioStageUi();
   } else {
     syncSidebarCtaUi();
   }
 
-  if (isAudio) {
+  if (isBrowserAv) {
+    renderAvSamplePills();
+    const qsSample = new URLSearchParams(searchStr || "").get("sample");
+    const initialSample = AV_SAMPLES.some((s) => s.id === qsSample)
+      ? qsSample
+      : ppl.defaultSample || "podcast_reel";
+    loadAvSample(initialSample, false);
+  } else if (isAudio) {
     renderAudioSamplePills();
     const qsSample = new URLSearchParams(searchStr || "").get("sample");
     const initialSample = AUDIO_SAMPLES.some((s) => s.id === qsSample)
       ? qsSample
       : ppl.defaultSample || "voice_demo";
     loadOfflineAudioSample(initialSample, false);
-  } else if (!isVideo) {
+  } else if (!isNativeVideo) {
     if (!ppl.supportsMaskView && state.viewMode === "alpha") {
       state.viewMode = "compare";
       syncViewTabs();
@@ -1741,18 +1886,20 @@ function openPipeline(ppl, searchStr) {
     $("afterTag").textContent = pick(ppl, "shortName") || t("viewResult");
     syncCompareClip();
   } else {
-    $("videoCliCode").textContent = "$ " + (ppl.cliExample || `lmflow run ${ppl.yamlPath}`);
+    $("videoCliCode").textContent = "$ " + (ppl.cliExample || "lmflow run " + ppl.yamlPath);
   }
 
   renderControls();
   refreshInspector();
 
-  if (isAudio) {
+  if (isBrowserAv) {
+    runCurrentAvStudioPipeline();
+  } else if (isAudio) {
     const hasHashYaml = (window.location.hash || "").includes("yaml=");
     if (!hasHashYaml) {
       runCurrentAudioPipeline();
     }
-  } else if (!isVideo) {
+  } else if (!isNativeVideo) {
     const hasHashYaml = (window.location.hash || "").includes("yaml=");
     const modelId = getSelectedModelId(ppl, state.params);
     if (hasHashYaml) {
@@ -1951,6 +2098,8 @@ function resetParamsToDefaults() {
     } else {
       runCurrentAudioPipeline();
     }
+  } else if (isBrowserAvPipeline(ppl)) {
+    runCurrentAvStudioPipeline();
   }
   showToast(t("toastParamsReset"));
 }
@@ -2008,6 +2157,8 @@ function renderControls() {
           } else {
             runCurrentAudioPipeline();
           }
+        } else if (isBrowserAvPipeline(ppl)) {
+          runCurrentAvStudioPipeline();
         }
       });
     } else if (ctrl.type === "chips") {
@@ -2032,6 +2183,8 @@ function renderControls() {
             } else {
               runCurrentAudioPipeline();
             }
+          } else if (isBrowserAvPipeline(ppl)) {
+            runCurrentAvStudioPipeline();
           }
         });
         grid.appendChild(b);
@@ -2159,6 +2312,8 @@ function renderControls() {
         refreshInspectorYamlAndCli();
         if (ppl.category === "image" && !state.awaitingModelDownload && !state.webcamActive) {
           runCurrentImagePipeline();
+        } else if (isBrowserAvPipeline(ppl)) {
+          runCurrentAvStudioPipeline();
         }
       });
     }
@@ -2582,6 +2737,326 @@ function stopAudioWorkbench(silent = false) {
   }
 }
 
+/* ==========================================================
+   BROWSER VIDEO + AUDIO DUAL-BRANCH WORKBENCH (ZERO SERVER)
+   ========================================================== */
+function renderAvSamplePills() {
+  const wrap = $("avSamplePills");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const s of AV_SAMPLES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sample-pill" + (s.id === state.avSampleId ? " active" : "");
+    btn.textContent = pick(s, "label");
+    btn.addEventListener("click", () => loadAvSample(s.id, true));
+    wrap.appendChild(btn);
+  }
+}
+
+function redrawAvWaveform() {
+  const canvas = $("avWaveformCanvas");
+  if (!canvas || !isBrowserAvPipeline(state.ppl)) return;
+  const ctrl = getAvCtrl();
+  drawDualWaveform(canvas, ctrl.rawAudio, ctrl.processedAudio, {
+    progress: state.avPlayProgress,
+    activeTrack: ctrl.viewMode === "original" ? "original" : "transformed",
+    origLabel: t("audioWaveOrigLabel"),
+    procLabel: t("audioWaveProcLabel"),
+  });
+}
+
+function renderAvTelemetry() {
+  const row = $("avTelemetryRow");
+  if (!row || !isBrowserAvPipeline(state.ppl)) return;
+  row.innerHTML = "";
+  const ctrl = getAvCtrl();
+  const pills = [];
+  const vMs = Number(state.timings.video_fx || 0);
+  const aMs = Number(state.timings.a_gate || 0) + Number(state.timings.a_fx || 0) + Number(state.timings.a_master || 0);
+  if (vMs > 0) pills.push({ text: "🎬 Video WASM " + vMs.toFixed(1) + " ms/f", hi: true });
+  if (aMs > 0) pills.push({ text: "🔊 Audio 3-node DSP " + aMs.toFixed(1) + " ms", hi: true });
+  pills.push({ text: ctrl.width + "×" + ctrl.height + " · " + ctrl.durationSec.toFixed(1) + "s", hi: false });
+  pills.push({ text: "Zero Server · Browser WASM", hi: false });
+  for (const p of pills) {
+    const span = document.createElement("span");
+    span.className = "timing-pill" + (p.hi ? " highlight" : "");
+    span.textContent = p.text;
+    row.appendChild(span);
+  }
+}
+
+function syncAvStageUi() {
+  if (!isBrowserAvPipeline(state.ppl)) return;
+  const ctrl = getAvCtrl();
+  const badge = $("avSourceBadge");
+  if (badge) {
+    const name = ctrl.sourceKind === "sample"
+      ? pick(AV_SAMPLES.find((s) => s.id === ctrl.sampleId) || AV_SAMPLES[0], "label")
+      : ctrl.videoFileName;
+    badge.textContent = name + " · " + ctrl.width + "×" + ctrl.height + " · " + ctrl.durationSec.toFixed(1) + "s";
+  }
+  const audioMeta = $("avAudioMeta");
+  if (audioMeta) {
+    if (ctrl.audioSourceKind === "sample") audioMeta.textContent = t("avAudioMetaSample");
+    else if (ctrl.audioSourceKind === "video") audioMeta.textContent = t("avAudioMetaVideo", { name: ctrl.audioLabel });
+    else if (ctrl.audioSourceKind === "dub_file") audioMeta.textContent = t("avAudioMetaDub", { name: ctrl.audioLabel });
+    else if (ctrl.audioSourceKind === "mic_dub") audioMeta.textContent = t("avAudioMetaMic", { name: ctrl.audioLabel });
+    else audioMeta.textContent = t("avAudioMetaSilent");
+  }
+  const restoreBtn = $("avRestoreAudioBtn");
+  if (restoreBtn) {
+    const showRestore = Boolean(ctrl.originalVideoAudio && (ctrl.audioSourceKind === "dub_file" || ctrl.audioSourceKind === "mic_dub"));
+    restoreBtn.classList.toggle("hidden", !showRestore);
+  }
+  const micBtn = $("avMicDubBtn");
+  if (micBtn) {
+    micBtn.classList.toggle("recording", state.avMicRecording);
+    micBtn.textContent = state.avMicRecording ? t("avMicDubStopBtn") : t("avMicDubBtn");
+  }
+  const playBtn = $("avPlayBtn");
+  if (playBtn) {
+    playBtn.disabled = state.avExporting;
+    playBtn.classList.toggle("playing", ctrl.playing);
+    $("avPlayIcon").textContent = ctrl.playing ? "⏸" : "▶";
+    $("avPlayLabel").textContent = ctrl.playing ? t("avPauseBtn") : t("avPlayBtn");
+  }
+  const tc = $("avTimecode");
+  if (tc) {
+    tc.textContent = formatAudioTime(ctrl.currentTime) + " / " + formatAudioTime(ctrl.durationSec);
+  }
+  document.querySelectorAll("#avTrackSwitch [data-av-track]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.avTrack === ctrl.viewMode);
+  });
+  const expPill = $("avExportPill");
+  if (expPill) expPill.classList.toggle("hidden", !state.avExporting);
+  renderAvTelemetry();
+  syncSidebarCtaUi();
+}
+
+async function runAvVideoGraphWasm(videoYaml, srcCanvas, dstCanvas, lang) {
+  const out = await runCustomYamlGraph(videoYaml, srcCanvas, null, {
+    slug: "video-av-studio",
+    lang,
+    reuseResultCanvas: dstCanvas,
+    silent: true,
+  });
+  if (out?.resultCanvas && dstCanvas && out.resultCanvas !== dstCanvas) {
+    dstCanvas.width = out.resultCanvas.width;
+    dstCanvas.height = out.resultCanvas.height;
+    dstCanvas.getContext("2d").drawImage(out.resultCanvas, 0, 0);
+    releaseCanvas(out.resultCanvas);
+  }
+  return out;
+}
+
+function loadAvSample(sampleId = "podcast_reel", shouldRun = true) {
+  const ctrl = getAvCtrl();
+  ctrl.loadSample(sampleId);
+  state.avSampleId = ctrl.sampleId;
+  state.avPlayProgress = 0;
+  document.querySelectorAll("#avSamplePills .sample-pill").forEach((el, idx) => {
+    el.classList.toggle("active", AV_SAMPLES[idx]?.id === ctrl.sampleId);
+  });
+  syncAvStageUi();
+  redrawAvWaveform();
+  if (shouldRun) runCurrentAvStudioPipeline();
+}
+
+async function loadAvVideoFile(file) {
+  if (!file) return;
+  try {
+    const ctrl = getAvCtrl();
+    const info = await ctrl.loadVideoFile(file);
+    state.avSampleId = null;
+    state.avPlayProgress = 0;
+    document.querySelectorAll("#avSamplePills .sample-pill").forEach((el) => el.classList.remove("active"));
+    syncAvStageUi();
+    redrawAvWaveform();
+    showToast(
+      t("toastAvVideoLoaded", {
+        name: file.name,
+        w: info.width,
+        h: info.height,
+        dur: info.durationSec.toFixed(1),
+        audioTag: info.hasAudio ? t("toastAvVideoWithAudio") : t("toastAvVideoSilent"),
+      })
+    );
+    await runCurrentAvStudioPipeline();
+  } catch (err) {
+    showToast(err?.message || t("toastRunErr", { msg: String(err) }));
+  }
+}
+
+async function loadAvAudioFile(file) {
+  if (!file) return;
+  try {
+    const ctrl = getAvCtrl();
+    const clip = await ctrl.loadAudioFile(file);
+    syncAvStageUi();
+    redrawAvWaveform();
+    showToast(t("toastAvAudioLoaded", { name: file.name, dur: clip.durationSec.toFixed(1) }));
+    await runCurrentAvStudioPipeline();
+  } catch (err) {
+    showToast(t("toastAudioInvalid"));
+  }
+}
+
+async function toggleAvMicDub() {
+  const ctrl = getAvCtrl();
+  if (state.avMicRecording) {
+    try {
+      const clip = await ctrl.stopMicDub();
+      state.avMicRecording = false;
+      syncAvStageUi();
+      redrawAvWaveform();
+      if (clip) {
+        showToast(t("toastAvMicDone", { dur: clip.durationSec.toFixed(1) }));
+        await runCurrentAvStudioPipeline();
+      }
+    } catch (err) {
+      state.avMicRecording = false;
+      syncAvStageUi();
+      showToast(t("toastAudioMicDenied", { msg: err?.message || String(err) }));
+    }
+    return;
+  }
+  try {
+    await ctrl.startMicDub();
+    state.avMicRecording = true;
+    syncAvStageUi();
+    showToast(t("toastAvMicStart"));
+  } catch (err) {
+    state.avMicRecording = false;
+    syncAvStageUi();
+    showToast(t("toastAudioMicDenied", { msg: err?.message || String(err) }));
+  }
+}
+
+async function runCurrentAvStudioPipeline() {
+  if (!isBrowserAvPipeline(state.ppl)) return;
+  const ctrl = getAvCtrl();
+  const token = ++state.runToken;
+  state.running = true;
+  state.lastRunError = null;
+  state.doneNodeIds = new Set(["video_in", "audio_in"]);
+  syncAvStageUi();
+  try {
+    const lang = getLang();
+    let audioRes = null;
+    if (ctrl.rawAudio && ctrl.rawAudio.length > 0) {
+      const audioYaml = buildAvAudioSubgraphYaml(state.params);
+      audioRes = await runAudioPipeline(
+        state.ppl,
+        ctrl.rawAudio,
+        ctrl.audioSampleRate,
+        state.params,
+        () => {},
+        {
+          customYaml: audioYaml,
+          lang,
+          silent: true,
+        }
+      );
+      if (token !== state.runToken) return;
+      ctrl.setProcessedAudio(audioRes.samples, audioRes);
+    }
+    const videoRes = await ctrl.renderFrameAt(ctrl.currentTime, {
+      params: state.params,
+      runVideoGraph: runAvVideoGraphWasm,
+      seekFileVideo: true,
+      lang,
+    });
+    if (token !== state.runToken) return;
+    const merged = mergeAvDualTelemetry(videoRes, audioRes);
+    state.timings = merged.timings;
+    state.lastTimeline = merged.timeline;
+    state.lastOutputMeta = merged.outputMeta;
+    state.doneNodeIds = new Set((getEffectiveDag(state.ppl)?.nodes || []).map((n) => n.id));
+    state.lastRunMeta = {
+      engineLabel: "LMFlow-AI · Browser A/V WASM",
+      ep: "WASM Dual-Branch",
+      backend: "js",
+      steps: merged.steps,
+      cacheHit: false,
+    };
+    const totalMs = Object.values(state.timings).reduce((a, b) => a + Number(b || 0), 0);
+    if ($("avRunBadge")) {
+      $("avRunBadge").textContent = totalMs.toFixed(1) + " ms · " + merged.steps + " steps";
+    }
+    redrawAvWaveform();
+    renderDagInspector();
+    renderTimingInspector();
+    updateRuntimeBadgeUi();
+    syncTelemetryPillUi();
+  } catch (err) {
+    if (token !== state.runToken) return;
+    state.lastRunError = err?.message || String(err);
+    console.error("[studio-av] run failed:", err);
+    showToast(t("toastRunErr", { msg: state.lastRunError }));
+  } finally {
+    if (token === state.runToken) {
+      state.running = false;
+      syncAvStageUi();
+    }
+  }
+}
+
+async function exportCurrentAvVideo() {
+  if (!isBrowserAvPipeline(state.ppl) || state.avExporting) return;
+  const ctrl = getAvCtrl();
+  state.avExporting = true;
+  const pill = $("avExportPill");
+  if (pill) {
+    pill.textContent = t("avExportingPill", { pct: 0 });
+    pill.classList.remove("hidden");
+  }
+  syncAvStageUi();
+  try {
+    if (ctrl.rawAudio && !ctrl.processedAudio) {
+      await runCurrentAvStudioPipeline();
+    }
+    const res = await ctrl.exportMuxedVideo({
+      params: state.params,
+      runVideoGraph: runAvVideoGraphWasm,
+      lang: getLang(),
+      onProgress: (pct) => {
+        if (pill) pill.textContent = t("avExportingPill", { pct: Math.round(pct * 100) });
+      },
+    });
+    const style = state.params?.video_style || "cinema";
+    const preset = state.params?.audio_preset || "podcast";
+    const filename = "lmflow-av-" + style + "-" + preset + "." + res.ext;
+    triggerBlobDownload(res.blob, filename);
+    showToast(
+      t(res.hasAudio ? "toastAvExportDone" : "toastAvExportVideoOnly", {
+        name: filename,
+        size: formatByteSize(res.blob.size),
+      })
+    );
+  } catch (err) {
+    showToast(err?.message || t("toastRecUnsupported"));
+  } finally {
+    state.avExporting = false;
+    syncAvStageUi();
+    redrawAvWaveform();
+  }
+}
+
+function stopAvStudioWorkbench(silent = false) {
+  if (avCtrl) {
+    avCtrl.stop();
+    avCtrl.exporting = false;
+    if (state.avMicRecording) {
+      avCtrl.stopMicDub().catch(() => {});
+      state.avMicRecording = false;
+    }
+  }
+  state.avExporting = false;
+  if (!silent) syncAvStageUi();
+}
+
+
 
 /* ==========================================================
    RUN REAL LMFLOW ENGINE IMAGE PIPELINE
@@ -2772,7 +3247,7 @@ function syncVideoStageUi() {
       $("videoEngineSub").textContent = t("videoEngineConnectedSub", { endpoint: remote.endpoint });
       $("openVideoEngineModalBtn").textContent = t("videoEngineManageBtn");
       const readyEl = $("videoEngineReadiness");
-      if (readyEl && state.ppl?.category === "video") {
+      if (readyEl && isNativeVideoPipeline(state.ppl)) {
         const yamlText =
           state.customYamlActive && state.customYamlText
             ? state.customYamlText
@@ -2815,7 +3290,7 @@ function syncVideoStageUi() {
     });
   }
 
-  if (state.ppl?.category === "video") {
+  if (isNativeVideoPipeline(state.ppl)) {
     syncSidebarCtaUi();
   }
 }
@@ -3318,7 +3793,7 @@ function renderYamlPlaygroundPalettes() {
     const en = getLang() === "en";
     const remote = getRemoteEngineState();
     const useNativeCatalog =
-      state.ppl?.category === "video" &&
+      isNativeVideoPipeline(state.ppl) &&
       remote.status === "connected" &&
       remote.kernels.length > 0;
     const entries = useNativeCatalog
@@ -3633,7 +4108,7 @@ function refreshInspectorYamlAndCli() {
     state.ppl.category === "video" ? "clip.mp4" : state.ppl.category === "audio" ? "voice.wav" : "photo.png";
   const cli = `$ lmflow run ${state.ppl.yamlPath} \\\n    -- input=${inDemo} ${overrides}`;
   $("inspectorCliCode").textContent = cli;
-  if (state.ppl.category === "video") {
+  if (isNativeVideoPipeline(state.ppl)) {
     $("videoCliCode").textContent = cli;
   }
 }
@@ -3716,6 +4191,10 @@ function refreshAllLocalizedUi() {
       }
       syncAudioStageUi();
       redrawAudioWaveform();
+    } else if (isBrowserAvPipeline(state.ppl)) {
+      renderAvSamplePills();
+      syncAvStageUi();
+      redrawAvWaveform();
     } else {
       syncVideoStageUi();
     }
@@ -3815,6 +4294,11 @@ function wireEvents() {
     state.webcamPaused = webcam.togglePause();
     syncWebcamUi();
     if (state.webcamPaused) showToast(t("webcamFrozen"));
+  });
+  $("webcamMicBtn")?.addEventListener("click", () => {
+    if (state.webcamRecording) return;
+    state.webcamRecordAudio = !state.webcamRecordAudio;
+    syncWebcamUi();
   });
   $("webcamRecordBtn")?.addEventListener("click", () => toggleWebcamRecording());
   $("webcamFlipBtn")?.addEventListener("click", async () => {
@@ -4142,11 +4626,15 @@ function wireEvents() {
   $("generateBtn").addEventListener("click", () => {
     if (!state.ppl) return;
     const action = $("generateBtn").dataset.ctaAction;
+    if (isBrowserAvPipeline(state.ppl) || action === "av-export") {
+      exportCurrentAvVideo();
+      return;
+    }
     if (state.ppl.category === "audio" || action === "audio-export") {
       exportCurrentAudioWav();
       return;
     }
-    if (state.ppl.category === "video" || action === "video-run") {
+    if (isNativeVideoPipeline(state.ppl) || action === "video-run") {
       runCurrentVideoPipeline();
       return;
     }
@@ -4160,11 +4648,15 @@ function wireEvents() {
   });
 
   $("exportBtn").addEventListener("click", () => {
+    if (isBrowserAvPipeline(state.ppl)) {
+      runCurrentAvStudioPipeline();
+      return;
+    }
     if (state.ppl?.category === "audio") {
       runCurrentAudioPipeline();
       return;
     }
-    if (state.ppl?.category === "video") {
+    if (isNativeVideoPipeline(state.ppl)) {
       if (!state.videoResultDownloadUrl) {
         showToast(t("toastNeedVideoResult"));
         return;
@@ -4276,7 +4768,7 @@ function wireEvents() {
     syncYamlPlaygroundUi();
   });
   $("yamlEditor")?.addEventListener("input", () => {
-    if (state.ppl?.category === "video" && $("yamlEditor")) {
+    if (isNativeVideoPipeline(state.ppl) && $("yamlEditor")) {
       state.customYamlText = $("yamlEditor").value;
       state.customYamlActive = true;
       state.customYamlDag = buildDagFromYaml(state.customYamlText);
@@ -4729,13 +5221,108 @@ function wireEvents() {
     const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / innerW));
     audioCtrl.seekFraction(frac);
   });
+  // Browser Video + Audio dual-branch workbench listeners
+  $("avUploadVideoBtn")?.addEventListener("click", () => $("avVideoInput")?.click());
+  $("avVideoInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) loadAvVideoFile(file);
+    e.target.value = "";
+  });
+  $("avUploadAudioBtn")?.addEventListener("click", () => $("avAudioInput")?.click());
+  $("avAudioInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) loadAvAudioFile(file);
+    e.target.value = "";
+  });
+  $("avMicDubBtn")?.addEventListener("click", () => toggleAvMicDub());
+  $("avRestoreAudioBtn")?.addEventListener("click", () => {
+    const ctrl = getAvCtrl();
+    if (ctrl.restoreOriginalAudio()) {
+      syncAvStageUi();
+      redrawAvWaveform();
+      runCurrentAvStudioPipeline();
+    }
+  });
+  $("avPlayBtn")?.addEventListener("click", () => {
+    const ctrl = getAvCtrl();
+    if (ctrl.playing) {
+      ctrl.stop();
+    } else {
+      ctrl.play({
+        getParams: () => state.params,
+        runVideoGraph: runAvVideoGraphWasm,
+        lang: getLang(),
+      });
+    }
+  });
+  $("avStopBtn")?.addEventListener("click", () => {
+    const ctrl = getAvCtrl();
+    ctrl.stop();
+    ctrl.currentTime = 0;
+    state.avPlayProgress = 0;
+    syncAvStageUi();
+    redrawAvWaveform();
+    ctrl.renderFrameAt(0, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+  });
+  $("avTrackSwitch")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-av-track]");
+    if (!btn) return;
+    const ctrl = getAvCtrl();
+    ctrl.viewMode = btn.dataset.avTrack === "original" ? "original" : "processed";
+    syncAvStageUi();
+    redrawAvWaveform();
+    if (!ctrl.playing) {
+      ctrl.renderFrameAt(ctrl.currentTime, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+    }
+  });
+  $("avWaveformCanvas")?.addEventListener("click", (e) => {
+    if (!isBrowserAvPipeline(state.ppl) || state.avExporting) return;
+    const ctrl = getAvCtrl();
+    const rect = $("avWaveformCanvas").getBoundingClientRect();
+    const padX = 18;
+    const innerW = Math.max(1, rect.width - padX * 2);
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / innerW));
+    const tSec = frac * ctrl.durationSec;
+    ctrl.currentTime = tSec;
+    state.avPlayProgress = frac;
+    syncAvStageUi();
+    redrawAvWaveform();
+    if (ctrl.playing) {
+      ctrl.play({ getParams: () => state.params, runVideoGraph: runAvVideoGraphWasm, lang: getLang(), startAt: tSec });
+    } else {
+      ctrl.renderFrameAt(tSec, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+    }
+  });
+  const avDrop = $("avDropArea");
+  if (avDrop) {
+    avDrop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      $("avDropOverlay")?.classList.remove("hidden");
+    });
+    avDrop.addEventListener("dragleave", (e) => {
+      if (!avDrop.contains(e.relatedTarget)) {
+        $("avDropOverlay")?.classList.add("hidden");
+      }
+    });
+    avDrop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      $("avDropOverlay")?.classList.add("hidden");
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      if (file.type.startsWith("audio/")) loadAvAudioFile(file);
+      else loadAvVideoFile(file);
+    });
+  }
+
   window.addEventListener("resize", () => {
     if (state.ppl?.category === "audio") redrawAudioWaveform();
+    if (isBrowserAvPipeline(state.ppl)) redrawAvWaveform();
   });
 
   window.addEventListener("beforeunload", () => {
     stopWebcam(true);
     stopAudioWorkbench(true);
+    stopAvStudioWorkbench(true);
   });
 }
 

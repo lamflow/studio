@@ -936,13 +936,15 @@ self.onmessage = async (event) => {
       const hasBackEdges = /(^|\n)\s*back_edges\s*:/m.test(yaml);
       const iterations = Math.max(2, Math.min(14, Number(msg.iterations || 5)));
 
-      self.postMessage({
-        id,
-        progress: true,
-        stage: en
-          ? "Validating & running custom LMFlow YAML graph…"
-          : "正在校验并执行自定义 LMFlow YAML 算子图…",
-      });
+      if (!msg.silent) {
+        self.postMessage({
+          id,
+          progress: true,
+          stage: en
+            ? "Validating & running custom LMFlow YAML graph…"
+            : "正在校验并执行自定义 LMFlow YAML 算子图…",
+        });
+      }
 
       let outRgba, outW, outH, outDot, outDiagDot, outSteps, stats, timings, outputMeta;
       const res = hasBackEdges

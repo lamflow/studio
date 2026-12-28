@@ -10,6 +10,7 @@
     "test:validate": "node --test scripts/tests/validate-pipelines.test.mjs",
     "test:remote": "node --test scripts/tests/remote-engine.test.mjs",
     "test:audio": "node --test scripts/tests/audio-voice-changer.test.mjs",
+    "test:av": "node --test scripts/tests/av-studio.test.mjs",
     "new:ppl": "node scripts/new-pipeline.mjs",
     "build:wasm": "bash scripts/build-wasm.sh",
     "build": "vite build",

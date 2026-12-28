@@ -1,0 +1,268 @@
+{
+  "slug": "video-av-studio",
+  "order": 14,
+  "featured": true,
+  "author": {
+    "name": "LMFlow-AI",
+    "github": "lmflow-ai"
+  },
+  "name": "音视频双轨工坊",
+  "nameEn": "Video + Audio Studio",
+  "shortName": "音视频工坊",
+  "shortNameEn": "A/V Studio",
+  "category": "video",
+  "runtimeBadge": "音画双轨 · 网页直跑",
+  "runtimeBadgeEn": "Video + Audio · Browser WASM",
+  "runtimeTone": "emerald",
+  "runtimes": [
+    "wasm"
+  ],
+  "defaultRuntime": "wasm",
+  "nodeCountLabel": "4 节点音画双支路图",
+  "nodeCountLabelEn": "4-Node Dual A/V Graph",
+  "summary": "无需安装本机引擎：纯浏览器 LMFlow WASM 同步处理视频画面与音轨，支持内置演示短片、本地 MP4 自动抽音、外部配音/麦克风配音与一键导出有声 MP4。",
+  "summaryEn": "Zero-install browser LMFlow WASM dual-branch Video + Audio studio: built-in reels, local MP4 audio extraction, external/mic dubbing, synced A/V preview, and MP4 export.",
+  "description": "视频支路（AvVideoStylize）与音频支路（AvAudioNoiseGate → AvAudioVoiceFx → AvAudioMaster）全部通过 LMFlow WASM 算子图在浏览器内执行，音频支路实时能量驱动视频帧底部的音画联动波形条，最终经 Web Audio + Canvas MediaRecorder 同步封装为带音轨的 MP4 / WebM。",
+  "descriptionEn": "Both the video frame branch (AvVideoStylize) and audio PCM branch (AvAudioNoiseGate → AvAudioVoiceFx → AvAudioMaster) run inside real LMFlow WASM graphs in your browser, linking audio RMS energy to a live reactive video HUD and exporting a muxed MP4 / WebM with sound.",
+  "tags": [
+    "音视频双轨",
+    "无需本机引擎",
+    "有声 MP4",
+    "WASM + JS 算子"
+  ],
+  "tagsEn": [
+    "Video + Audio",
+    "Zero Install",
+    "Muxed MP4",
+    "Browser WASM"
+  ],
+  "defaultSample": "podcast_reel",
+  "supportsMaskView": false,
+  "supportsWebcam": false,
+  "accent": "#10b981",
+  "defaults": {
+    "video_style": "cinema",
+    "video_intensity": 80,
+    "audio_reactive": true,
+    "audio_preset": "podcast",
+    "pitch_semitones": 0,
+    "audio_gain_db": 0,
+    "gate_db": -46
+  },
+  "controls": [
+    {
+      "key": "video_style",
+      "type": "chips",
+      "label": "画面风格（视频支路）",
+      "labelEn": "Video Style (Video Branch)",
+      "options": [
+        {
+          "value": "cinema",
+          "label": "🎬 电影青橙",
+          "labelEn": "🎬 Cinema"
+        },
+        {
+          "value": "retro_crt",
+          "label": "📺 复古 CRT",
+          "labelEn": "📺 Retro CRT"
+        },
+        {
+          "value": "duotone",
+          "label": "🌈 双色霓虹",
+          "labelEn": "🌈 Duotone"
+        },
+        {
+          "value": "bw_noir",
+          "label": "🎞️ 胶片黑白",
+          "labelEn": "🎞️ Film Noir"
+        },
+        {
+          "value": "original",
+          "label": "原画直通",
+          "labelEn": "Original"
+        }
+      ]
+    },
+    {
+      "key": "video_intensity",
+      "type": "range",
+      "label": "画面风格强度",
+      "labelEn": "Visual Style Mix",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "unit": "%"
+    },
+    {
+      "key": "audio_reactive",
+      "type": "toggle",
+      "label": "音画联动波形条",
+      "labelEn": "Audio-Reactive HUD",
+      "description": "由音频支路 RMS 能量实时驱动视频底部音画波形条",
+      "descriptionEn": "Drive a live audio-reactive waveform overlay from the audio branch RMS"
+    },
+    {
+      "key": "audio_preset",
+      "type": "chips",
+      "label": "声音风格（音频支路）",
+      "labelEn": "Audio Preset (Audio Branch)",
+      "options": [
+        {
+          "value": "podcast",
+          "label": "🎙️ 播客人声",
+          "labelEn": "🎙️ Podcast"
+        },
+        {
+          "value": "warm_radio",
+          "label": "📻 复古电台",
+          "labelEn": "📻 Radio"
+        },
+        {
+          "value": "deep_host",
+          "label": "🧔 磁性低音",
+          "labelEn": "🧔 Deep"
+        },
+        {
+          "value": "chipmunk",
+          "label": "🐿️ 花栗鼠",
+          "labelEn": "🐿️ Chipmunk"
+        },
+        {
+          "value": "robot",
+          "label": "🤖 机器人",
+          "labelEn": "🤖 Robot"
+        },
+        {
+          "value": "original",
+          "label": "原声直通",
+          "labelEn": "Original"
+        }
+      ]
+    },
+    {
+      "key": "pitch_semitones",
+      "type": "range",
+      "label": "音高微调",
+      "labelEn": "Pitch Shift",
+      "min": -6,
+      "max": 6,
+      "step": 0.5,
+      "unit": "st"
+    },
+    {
+      "key": "audio_gain_db",
+      "type": "range",
+      "label": "音轨输出增益",
+      "labelEn": "Audio Gain",
+      "min": -12,
+      "max": 12,
+      "step": 1,
+      "unit": "dB"
+    },
+    {
+      "key": "gate_db",
+      "type": "range",
+      "label": "背景降噪门限",
+      "labelEn": "Noise Gate",
+      "min": -60,
+      "max": -15,
+      "step": 1,
+      "unit": "dB"
+    }
+  ],
+  "dag": {
+    "summary": "Video → AvVideoStylize (JS) ↘ Browser MP4/WebM Mux ↙ AvAudioMaster ← AvAudioVoiceFx ← AvAudioNoiseGate ← Audio",
+    "summaryEn": "Video → AvVideoStylize (JS) ↘ Browser MP4/WebM Mux ↙ AvAudioMaster ← AvAudioVoiceFx ← AvAudioNoiseGate ← Audio",
+    "nodes": [
+      {
+        "id": "v_in",
+        "title": "视频帧解码",
+        "titleEn": "Video Frame",
+        "kernel": "VideoCanvas",
+        "x": 16,
+        "y": 20,
+        "kind": "io"
+      },
+      {
+        "id": "video_fx",
+        "title": "音画联动调色",
+        "titleEn": "AvVideoStylize",
+        "kernel": "AvVideoStylize",
+        "x": 344,
+        "y": 20,
+        "kind": "js"
+      },
+      {
+        "id": "a_in",
+        "title": "音轨提取 / 配音",
+        "titleEn": "Audio Track",
+        "kernel": "WebAudioDecode",
+        "x": 16,
+        "y": 96,
+        "kind": "io"
+      },
+      {
+        "id": "a_gate",
+        "title": "降噪门限",
+        "titleEn": "Noise Gate",
+        "kernel": "AvAudioNoiseGate",
+        "x": 196,
+        "y": 96,
+        "kind": "js"
+      },
+      {
+        "id": "a_fx",
+        "title": "音色 / 变音",
+        "titleEn": "Voice FX",
+        "kernel": "AvAudioVoiceFx",
+        "x": 396,
+        "y": 96,
+        "kind": "js"
+      },
+      {
+        "id": "a_master",
+        "title": "母带限幅",
+        "titleEn": "Master Limiter",
+        "kernel": "AvAudioMaster",
+        "x": 596,
+        "y": 96,
+        "kind": "js"
+      },
+      {
+        "id": "av_mux",
+        "title": "有声 MP4 封装",
+        "titleEn": "Browser MP4 Mux",
+        "kernel": "MediaRecorder",
+        "x": 800,
+        "y": 58,
+        "kind": "io"
+      }
+    ],
+    "edges": [
+      {
+        "from": "v_in",
+        "to": "video_fx"
+      },
+      {
+        "from": "video_fx",
+        "to": "av_mux"
+      },
+      {
+        "from": "a_in",
+        "to": "a_gate"
+      },
+      {
+        "from": "a_gate",
+        "to": "a_fx"
+      },
+      {
+        "from": "a_fx",
+        "to": "a_master"
+      },
+      {
+        "from": "a_master",
+        "to": "av_mux"
+      }
+    ]
+  }
+}

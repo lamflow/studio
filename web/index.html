@@ -196,6 +196,9 @@
                   <span class="webcam-stat dim" id="webcamDropStat">0 dropped</span>
                 </div>
                 <div class="webcam-hud-actions">
+                  <button class="btn-hud btn-hud-mic active" id="webcamMicBtn" type="button" aria-pressed="true">
+                    <span id="webcamMicText" data-i18n="webcamMicOn">🎤 含声</span>
+                  </button>
                   <button class="btn-hud btn-hud-rec" id="webcamRecordBtn" type="button">
                     <span class="rec-dot" aria-hidden="true"></span>
                     <span id="webcamRecordText" data-i18n="webcamRecStart">录制视频</span>
@@ -392,6 +395,67 @@
             <div class="stage-footnote">
               <span id="audioFootnoteHint" data-i18n="audioFootnoteHint">点击波形任意位置跳转试听 · 支持拖入 WAV/MP3/M4A 或开启 AudioWorklet 实时流式变音 · 全程本地计算零上传</span>
               <span id="audioRunBadge" class="mono-dim"></span>
+            </div>
+          </div>
+
+          <!-- BROWSER VIDEO + AUDIO DUAL-BRANCH STAGE (ZERO SERVER / PURE WASM) -->
+          <div id="avStage" class="av-stage hidden">
+            <div class="stage-toolbar av-stage-toolbar">
+              <div class="sample-strip">
+                <span class="strip-label" data-i18n="avSampleLabel">音视频示例</span>
+                <div id="avSamplePills" class="sample-pills"></div>
+              </div>
+              <div class="stage-actions-row">
+                <button class="btn-outline-sm" id="avUploadVideoBtn" type="button" data-i18n="avUploadVideoBtn">📹 载入视频</button>
+                <button class="btn-outline-sm" id="avUploadAudioBtn" type="button" data-i18n="avUploadAudioBtn">🎵 替换音轨</button>
+                <button class="btn-outline-sm" id="avMicDubBtn" type="button" data-i18n="avMicDubBtn">🎙️ 录制配音</button>
+                <button class="btn-outline-sm hidden" id="avRestoreAudioBtn" type="button" data-i18n="avRestoreAudioBtn">↺ 原声</button>
+                <input type="file" id="avVideoInput" accept="video/*" hidden />
+                <input type="file" id="avAudioInput" accept="audio/*" hidden />
+              </div>
+            </div>
+
+            <div class="av-stage-card" id="avDropArea">
+              <div class="av-canvas-frame">
+                <canvas id="avCanvas" width="640" height="360" aria-label="Browser Video and Audio Studio output"></canvas>
+                <div class="av-corner-badge" id="avSourceBadge">🎙️ 播客演播室 · 640×360 · 4.2s</div>
+                <div class="av-export-pill hidden" id="avExportPill">⏳ 封装导出中 0%</div>
+                <div class="drop-overlay hidden" id="avDropOverlay">
+                  <div class="drop-overlay-box" data-i18n="avDropOverlayText">松开鼠标，载入视频或音频轨道到本地 LMFlow WASM 音视频双分支工作台</div>
+                </div>
+              </div>
+
+              <div class="av-wave-wrap" id="avWaveWrap">
+                <div class="av-wave-header">
+                  <span class="av-wave-title" id="avAudioMeta">🔊 音轨：内置播客原声 (48 kHz)</span>
+                  <span class="av-wave-badge" data-i18n="avWaveSyncBadge">双轨同步 · 点击波形跳转画面与声音</span>
+                </div>
+                <canvas id="avWaveformCanvas" width="760" height="114" aria-label="Synchronized dual audio waveform"></canvas>
+              </div>
+
+              <div class="av-transport-bar">
+                <div class="audio-transport-left">
+                  <button class="btn-audio-play" id="avPlayBtn" type="button">
+                    <span id="avPlayIcon">▶</span>
+                    <span id="avPlayLabel" data-i18n="avPlayBtn">播放音视频</span>
+                  </button>
+                  <button class="btn-ghost btn-xs" id="avStopBtn" type="button" data-i18n="audioStopBtn">⏹ 停止</button>
+                  <div class="segmented audio-ab-switch" id="avTrackSwitch" role="tablist">
+                    <button class="seg-btn active" data-av-track="processed" type="button" data-i18n="avTrackProcessed">处理后 A/V</button>
+                    <button class="seg-btn" data-av-track="original" type="button" data-i18n="avTrackOriginal">原始 A/V</button>
+                  </div>
+                </div>
+                <div class="audio-transport-right">
+                  <span class="audio-timecode mono-dim" id="avTimecode">00:00.0 / 00:04.2</span>
+                </div>
+              </div>
+
+              <div class="audio-telemetry-row" id="avTelemetryRow"></div>
+            </div>
+
+            <div class="stage-footnote">
+              <span id="avFootnoteHint" data-i18n="avFootnoteHint">浏览器纯 WASM 本地执行 · 无需启动 lmflow studio · 支持拖入 MP4/WebM 视频或 WAV/MP3 配音并导出带声视频</span>
+              <span id="avRunBadge" class="mono-dim"></span>
             </div>
           </div>
         </section>
