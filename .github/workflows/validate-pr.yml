@@ -47,6 +47,9 @@ jobs:
       - name: Run browser Video+Audio dual-branch & MP4 mux regression tests
         run: npm run test:av
 
+      - name: Run CPU/GPU model input mapping regression tests
+        run: npm run test:models
+
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
         with:
