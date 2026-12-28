@@ -383,6 +383,7 @@ pre {
 }
 
 .ppl-card {
+  min-width: 0;
   background: rgba(17, 22, 34, 0.96);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -737,8 +738,10 @@ pre {
   background: rgba(34, 211, 238, 0.18);
 }
 
-.view-segmented {
+.view-segmented,
+.segmented {
   display: inline-flex;
+  align-items: center;
   padding: 3px;
   border-radius: 8px;
   background: var(--surface-2);
@@ -1076,6 +1079,7 @@ pre {
 .av-stage-toolbar .stage-actions-row {
   flex: 0 1 auto;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 .av-stage-toolbar .btn-outline-sm.recording {
   border-color: rgba(248, 113, 113, 0.72);
@@ -2148,35 +2152,34 @@ pre {
     height: auto;
     padding: 12px 16px;
     flex-wrap: wrap;
-    gap: 10px 12px;
+    gap: 10px 8px;
   }
   .gallery-topbar .brand {
     order: 1;
     margin-right: auto;
+    min-width: 0;
   }
   .gallery-topbar .topbar-right {
     display: contents;
   }
-  .gallery-topbar .runtime-pill {
+  .gallery-topbar .lang-toggle-btn {
     order: 2;
   }
-  .gallery-topbar .category-tabs {
+  .gallery-topbar .runtime-pill {
     order: 3;
-    flex: 1 0 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    padding-bottom: 2px;
   }
-  .gallery-topbar .category-tabs::-webkit-scrollbar {
-    display: none;
+  .gallery-topbar .category-tabs {
+    order: 4;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .gallery-topbar .cat-pill {
     flex-shrink: 0;
     white-space: nowrap;
   }
   .gallery-topbar .search-box {
-    order: 4;
+    order: 5;
     flex: 1 0 100%;
     width: 100%;
     height: 36px;
@@ -2188,16 +2191,40 @@ pre {
 
 /* Mobile workbench & inspector layout */
 @media (max-width: 768px) {
+  .ambient-glow {
+    max-width: 100vw;
+    left: 0;
+    right: 0;
+  }
   .gallery-topbar {
     position: relative;
-    padding: 12px 14px;
+    padding: 11px 12px;
+    gap: 9px 6px;
+  }
+  .gallery-topbar .brand {
+    gap: 8px;
+    font-size: 14.5px;
+  }
+  .gallery-topbar .brand-mark {
+    width: 28px;
+    height: 28px;
   }
   .gallery-topbar .brand-stack {
     gap: 6px;
+    min-width: 0;
+  }
+  .gallery-topbar .brand-name {
+    white-space: nowrap;
   }
   .gallery-topbar .brand-org {
     font-size: 9.5px;
     padding: 1px 6px;
+  }
+  .gallery-topbar .cat-pill {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    gap: 4px;
   }
 
   .ppl-topbar {
@@ -2262,7 +2289,7 @@ pre {
     font-size: 14.5px;
   }
   .ppl-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
   .ppl-card {
@@ -2303,7 +2330,53 @@ pre {
   .stage-actions-row {
     order: 1;
     width: 100%;
-    gap: 8px;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 7px;
+  }
+  #imageStage .btn-webcam-inline {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  #imageStage .btn-paste-inline {
+    height: 34px;
+    padding: 0 10px;
+  }
+  #imageStage .btn-upload-inline {
+    height: 34px;
+    margin-left: auto;
+  }
+  #imageStage .view-segmented {
+    width: 100%;
+    height: 36px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  #imageStage .view-segmented .seg-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0 6px;
+  }
+  .av-stage-toolbar .stage-actions-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    flex: none;
+    justify-content: stretch;
+    gap: 7px;
+  }
+  .av-stage-toolbar .stage-actions-row .btn-outline-sm {
+    width: 100%;
+    min-width: 0;
+    height: 35px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  #avRestoreAudioBtn:not(.hidden) {
+    grid-column: 1 / -1;
   }
   .sample-strip {
     order: 2;
@@ -2318,6 +2391,12 @@ pre {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     width: 100%;
     gap: 6px;
+  }
+  #avSamplePills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #audioSamplePills {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .sample-pill {
     height: 34px;
@@ -2423,6 +2502,28 @@ pre {
   .video-file-bar .mono-dim {
     word-break: break-all;
   }
+  .backend-cli-card .cli-code {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11.5px;
+  }
+  .av-stage-card {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+  .av-corner-badge,
+  .av-rec-pill,
+  .av-export-pill {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    max-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #avWaveformCanvas {
+    height: 86px;
+  }
 
   /* Parameter sidebar & sticky mobile CTA footer */
   .sidebar-pane {
@@ -2484,12 +2585,15 @@ pre {
     order: 3;
     flex: 1 0 100%;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .insp-tab {
-    height: 32px;
+    min-height: 34px;
+    height: auto;
+    padding: 5px 8px;
     font-size: 12px;
+    line-height: 1.25;
     text-align: center;
   }
   .inspector-body {
@@ -2524,6 +2628,15 @@ pre {
 
 /* Compact phone chrome (<= 640px) */
 @media (max-width: 640px) {
+  .gallery-topbar .brand-org {
+    display: none;
+  }
+  .footer-brand {
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
   .back-label,
   .share-label-full,
   .upload-label-full,
@@ -2590,17 +2703,46 @@ pre {
 @media (max-width: 420px) {
   .ppl-topbar {
     padding: 0 10px;
+    gap: 5px;
+  }
+  .ppl-nav-left {
     gap: 6px;
   }
+  .btn-back {
+    width: 30px;
+    height: 30px;
+  }
   .ppl-page-title {
-    font-size: 14px;
+    font-size: 13.5px;
+  }
+  .ppl-topbar .topbar-right {
+    gap: 5px;
+  }
+  .lang-toggle-btn {
+    height: 30px;
+    min-width: 34px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .btn-embed-top {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 11px;
   }
   .btn-share-top {
-    padding: 0 9px;
-  }
-  .runtime-pill {
+    height: 30px;
     padding: 0 8px;
     font-size: 11.5px;
+  }
+  .runtime-pill {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .gallery-topbar .cat-pill {
+    padding: 0 8px;
+    font-size: 11px;
   }
   .stage-actions-row {
     gap: 6px;
@@ -2851,9 +2993,29 @@ pre {
   }
   .video-engine-actions {
     width: 100%;
+    flex-wrap: wrap;
   }
   .video-engine-actions button {
-    flex: 1;
+    flex: 1 1 130px;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 10px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  .remote-cmd-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .remote-cmd-bar code {
+    white-space: nowrap;
+  }
+  .remote-cmd-bar button {
+    width: 100%;
+    height: auto;
+    min-height: 32px;
+    padding: 6px 10px;
   }
   .remote-form-grid {
     grid-template-columns: 1fr;
@@ -3268,10 +3430,11 @@ pre {
     padding: 7px 9px;
   }
   .webcam-hud-actions {
+    flex-wrap: wrap;
     justify-content: space-between;
   }
   .btn-hud {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .depth-refocus-hint {
     font-size: 10.5px;
@@ -4499,11 +4662,55 @@ body.embed-mode.embed-no-controls .workbench {
 }
 
 @media (max-width: 768px) {
+  .audio-stage-toolbar .stage-actions-row {
+    width: 100%;
+    flex: none;
+    justify-content: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .audio-stage-toolbar .btn-audio-rec,
+  .audio-stage-toolbar .btn-audio-live,
+  .audio-stage-toolbar .btn-upload-inline {
+    height: 35px;
+    justify-content: center;
+    padding: 0 8px;
+    min-width: 0;
+    font-size: 12px;
+  }
   .audio-waveform-wrap {
-    height: 192px;
+    height: 176px;
   }
   .audio-workbench-card {
     padding: 11px 12px;
+  }
+  .audio-transport-bar,
+  .av-transport-bar {
+    gap: 8px;
+  }
+  .audio-transport-left {
+    width: 100%;
+    gap: 7px;
+  }
+  .audio-transport-left .btn-audio-play {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .audio-transport-left .audio-ab-switch {
+    order: 3;
+    flex: 1 0 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: 34px;
+  }
+  .audio-transport-left .audio-ab-switch .seg-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .audio-transport-right {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

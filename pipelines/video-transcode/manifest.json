@@ -9,6 +9,8 @@
   "heroDesc": "基于官方 FFmpeg 视频插件的双支路并行图：视频帧在 codec 线程池完成解码与 H.264 / H.265 重编码，同时原文件音轨通过旁路分支直通 MediaMux（无声视频自动兼容），一键导出完整可播放的有声 MP4。",
   "heroDescEn": "Dual-branch native graph powered by official FFmpeg video kernels: decodes and re-encodes video frames into H.264 / HEVC on the codec thread pool while routing the source audio stream directly into MediaMux (gracefully handling silent clips) for a complete playable MP4.",
   "badge": "Video · A/V MP4",
+  "nodeCountLabel": "5 节点 · FFmpeg 双轨",
+  "nodeCountLabelEn": "5 Nodes · FFmpeg A/V",
   "runtimeLabel": "本机 / 远程引擎",
   "runtimeLabelEn": "Native Engine",
   "runtimeTone": "sky",
