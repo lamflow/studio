@@ -13,6 +13,7 @@
     "test:audio": "node --test scripts/tests/audio-voice-changer.test.mjs",
     "test:av": "node --test scripts/tests/av-studio.test.mjs",
     "test:models": "node --test scripts/tests/model-input.test.mjs",
+    "test:gpu-routes": "node --test scripts/tests/gpu-routes.test.mjs",
     "new:ppl": "node scripts/new-pipeline.mjs",
     "build:wasm": "bash scripts/build-wasm.sh",
     "prebuild": "node scripts/sync-ort.mjs",

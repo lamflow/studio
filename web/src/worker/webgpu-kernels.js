@@ -159,7 +159,8 @@ fn bilateral_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
   bi_dst[ci] = pack_rgba(vec4<f32>(wsum_rgb * inv, cpx.w));
 }
 
-var<workgroup> bi_tile: array<u32, 32 * 32>;
+// 1D separable halo tile: 32x16 for horizontal pass, 16x32 for vertical pass.
+var<workgroup> bi_tile: array<u32, 512>;
 
 @compute @workgroup_size(16, 16)
 fn bilateral_pass_shared(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
@@ -168,17 +169,26 @@ fn bilateral_pass_shared(@builtin(global_invocation_id) gid: vec3<u32>, @builtin
   let r = bi_u.radius;
   let base = vec2<u32>(gid.x / 16u, gid.y / 16u) * 16u;
 
-  // Larger radii amortize the 32x32 workgroup tile. Small radii stay on the
-  // global-memory path: staging a full tile is slower for the default radius 3,
-  // especially on software WebGPU adapters. Ad-hoc radii above 8 also fall back.
+  // Larger radii amortize the 512-pixel workgroup halo tile. Small radii or
+  // ad-hoc radii > 8 use the global-memory branch without staging.
   let use_tile = r >= 5 && r <= 8;
   if (use_tile) {
-    for (var i = lid; i < 1024u; i = i + 256u) {
-      let tx = i % 32u;
-      let ty = i / 32u;
-      let sx = u32(clamp(i32(base.x) + i32(tx) - 8, 0, wi - 1));
-      let sy = u32(clamp(i32(base.y) + i32(ty) - 8, 0, hi - 1));
-      bi_tile[i] = bi_src[sy * bi_u.w + sx];
+    if (bi_u.axis == 0u) {
+      for (var i = lid; i < 512u; i = i + 256u) {
+        let tx = i % 32u;
+        let ty = i / 32u;
+        let sx = u32(clamp(i32(base.x) + i32(tx) - 8, 0, wi - 1));
+        let sy = u32(clamp(i32(base.y) + i32(ty), 0, hi - 1));
+        bi_tile[i] = bi_src[sy * bi_u.w + sx];
+      }
+    } else {
+      for (var i = lid; i < 512u; i = i + 256u) {
+        let tx = i % 16u;
+        let ty = i / 16u;
+        let sx = u32(clamp(i32(base.x) + i32(tx), 0, wi - 1));
+        let sy = u32(clamp(i32(base.y) + i32(ty) - 8, 0, hi - 1));
+        bi_tile[i] = bi_src[sy * bi_u.w + sx];
+      }
     }
     workgroupBarrier();
   }
@@ -187,30 +197,58 @@ fn bilateral_pass_shared(@builtin(global_invocation_id) gid: vec3<u32>, @builtin
   let x = i32(gid.x);
   let y = i32(gid.y);
   let ci = gid.y * bi_u.w + gid.x;
-  let cpx = unpack_rgba(bi_src[ci]);
-  let lx = (gid.x % 16u) + 8u;
-  let ly = (gid.y % 16u) + 8u;
 
   var wsum_rgb = vec3<f32>(0.0);
   var wsum = 0.0;
+  var cpx: vec4<f32>;
 
-  if (bi_u.axis == 0u) {
-    for (var d = -r; d <= r; d = d + 1) {
-      let npx = unpack_rgba(select(bi_src[gid.y * bi_u.w + u32(clamp(x + d, 0, wi - 1))], bi_tile[ly * 32u + u32(i32(lx) + d)], use_tile));
-      let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
-      let df = diff * 0.5773503;
-      let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
-      wsum_rgb += npx.xyz * wt;
-      wsum += wt;
+  if (use_tile) {
+    if (bi_u.axis == 0u) {
+      let lx = (gid.x % 16u) + 8u;
+      let ly = gid.y % 16u;
+      let row_base = ly * 32u;
+      cpx = unpack_rgba(bi_tile[row_base + lx]);
+      for (var d = -r; d <= r; d = d + 1) {
+        let npx = unpack_rgba(bi_tile[row_base + u32(i32(lx) + d)]);
+        let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
+        let df = diff * 0.5773503;
+        let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
+        wsum_rgb += npx.xyz * wt;
+        wsum += wt;
+      }
+    } else {
+      let lx = gid.x % 16u;
+      let ly = (gid.y % 16u) + 8u;
+      cpx = unpack_rgba(bi_tile[ly * 16u + lx]);
+      for (var d = -r; d <= r; d = d + 1) {
+        let npx = unpack_rgba(bi_tile[u32(i32(ly) + d) * 16u + lx]);
+        let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
+        let df = diff * 0.5773503;
+        let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
+        wsum_rgb += npx.xyz * wt;
+        wsum += wt;
+      }
     }
   } else {
-    for (var d = -r; d <= r; d = d + 1) {
-      let npx = unpack_rgba(select(bi_src[u32(clamp(y + d, 0, hi - 1)) * bi_u.w + gid.x], bi_tile[u32(i32(ly) + d) * 32u + lx], use_tile));
-      let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
-      let df = diff * 0.5773503;
-      let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
-      wsum_rgb += npx.xyz * wt;
-      wsum += wt;
+    cpx = unpack_rgba(bi_src[ci]);
+    if (bi_u.axis == 0u) {
+      for (var d = -r; d <= r; d = d + 1) {
+        let npx = unpack_rgba(bi_src[gid.y * bi_u.w + u32(clamp(x + d, 0, wi - 1))]);
+        let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
+        let df = diff * 0.5773503;
+        let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
+        wsum_rgb += npx.xyz * wt;
+        wsum += wt;
+      }
+    } else {
+      for (var d = -r; d <= r; d = d + 1) {
+        let npx = unpack_rgba(bi_src[u32(clamp(y + d, 0, hi - 1)) * bi_u.w + gid.x]);
+        let diff = abs(cpx.x - npx.x) + abs(cpx.y - npx.y) + abs(cpx.z - npx.z);
+        let df = diff * 0.5773503;
+        let wt = exp(-f32(d * d) * bi_u.inv_2s2 - (df * df) * bi_u.inv_2c2);
+        wsum_rgb += npx.xyz * wt;
+        wsum += wt;
+      }
     }
   }
 
@@ -492,8 +530,8 @@ struct BoxParams {
 @compute @workgroup_size(16, 16)
 fn box_mean_vec4(@builtin(global_invocation_id) gid: vec3<u32>) {
   // Each thread owns eight adjacent outputs. The first clamped window is summed
-  // directly, then advanced with one subtract + one add per output: O(pixels)
-  // instead of O(pixels * radius). Dispatch dimensions are selected by axis.
+  // directly, then advanced with one subtract + one add per output:
+  // O(pixels * (1 + radius / 8)) instead of O(pixels * radius). Dispatch dimensions are selected by axis.
   let r = box_u.radius;
   let w = i32(box_u.w);
   let h = i32(box_u.h);
@@ -845,7 +883,7 @@ fn color_grade(@builtin(global_invocation_id) gid: vec3<u32>) {
     let x = rgb;
     let curve = x * x * (3.0 - 2.0 * x);
     rgb = x + (curve - x) * (co_u.blend * 0.75);
-    let luma = dot(x, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     rgb += vec3<f32>(co_u.warm * luma, co_u.warm * 0.35 * luma, co_u.cool * (1.0 - luma));
   } else {
     let luma = max(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4);
@@ -944,36 +982,38 @@ fn video_stylize(@builtin(global_invocation_id) gid: vec3<u32>) {
   let ny = (y - h * 0.5) / (h * 0.5);
   let lum = dot(src.rgb, vec3<f32>(0.299, 0.587, 0.114)) / 255.0;
   var styled = src.rgb;
-  if (vi_u.style == 1u) {
-    let shift = i32(vi_u.chroma_shift);
-    let xr = clamp(i32(gid.x) + shift, 0, i32(vi_u.w) - 1);
-    let xb = clamp(i32(gid.x) - shift, 0, i32(vi_u.w) - 1);
-    let row = gid.y * vi_u.w;
-    let rs = f32((vi_src[row + u32(xr)] >> 0u) & 255u);
-    let bs = f32((vi_src[row + u32(xb)] >> 16u) & 255u);
-    let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.32, 0.5, 1.0);
-    let scan = select(1.0, 0.84, i32(gid.y) % 2 == 1);
-    styled = vec3<f32>((rs * 1.08 + 10.0) * scan * vig, (src.g * 1.02 + 6.0) * scan * vig, (bs * 0.94 + 14.0) * scan * vig);
-  } else if (vi_u.style == 2u) {
-    let c = pow(clamp(lum, 0.0, 1.0), 0.92);
-    if (c < 0.55) {
-      let t = c / 0.55;
-      styled = mix(vec3<f32>(20.0, 24.0, 78.0), vec3<f32>(16.0, 185.0, 148.0), t);
-    } else {
-      let t = (c - 0.55) / 0.45;
-      styled = mix(vec3<f32>(16.0, 185.0, 148.0), vec3<f32>(250.0, 224.0, 96.0), t);
+  if (vi_u.mix > 0.0) {
+    if (vi_u.style == 0u) {
+      let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.24, 0.56, 1.0);
+      let curve = select(1.0 - 2.0 * (1.0 - lum) * (1.0 - lum), 2.0 * lum * lum, lum < 0.5);
+      let boost = 0.72 + 0.42 * curve;
+      let warm = clamp((lum - 0.38) * 1.4, 0.0, 1.0);
+      let cool = clamp((0.55 - lum) * 1.4, 0.0, 1.0);
+      styled = vec3<f32>((src.r * boost + warm * 24.0 - cool * 14.0) * vig, (src.g * boost + warm * 6.0 + cool * 8.0) * vig, (src.b * boost - warm * 18.0 + cool * 26.0) * vig);
+    } else if (vi_u.style == 1u) {
+      let shift = i32(vi_u.chroma_shift);
+      let xr = clamp(i32(gid.x) + shift, 0, i32(vi_u.w) - 1);
+      let xb = clamp(i32(gid.x) - shift, 0, i32(vi_u.w) - 1);
+      let row = gid.y * vi_u.w;
+      let rs = f32((vi_src[row + u32(xr)] >> 0u) & 255u);
+      let bs = f32((vi_src[row + u32(xb)] >> 16u) & 255u);
+      let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.32, 0.5, 1.0);
+      let scan = select(1.0, 0.84, i32(gid.y) % 2 == 1);
+      styled = vec3<f32>((rs * 1.08 + 10.0) * scan * vig, (src.g * 1.02 + 6.0) * scan * vig, (bs * 0.94 + 14.0) * scan * vig);
+    } else if (vi_u.style == 2u) {
+      let c = pow(clamp(lum, 0.0, 1.0), 0.92);
+      if (c < 0.55) {
+        let t = c / 0.55;
+        styled = mix(vec3<f32>(20.0, 24.0, 78.0), vec3<f32>(16.0, 185.0, 148.0), t);
+      } else {
+        let t = (c - 0.55) / 0.45;
+        styled = mix(vec3<f32>(16.0, 185.0, 148.0), vec3<f32>(250.0, 224.0, 96.0), t);
+      }
+    } else if (vi_u.style == 3u) {
+      let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.36, 0.45, 1.0);
+      let film = clamp((lum - 0.5) * 1.38 + 0.5, 0.0, 1.0) * 255.0 * vig;
+      styled = vec3<f32>(film * 1.02, film, film * 0.96);
     }
-  } else if (vi_u.style == 3u) {
-    let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.36, 0.45, 1.0);
-    let film = clamp((lum - 0.5) * 1.38 + 0.5, 0.0, 1.0) * 255.0 * vig;
-    styled = vec3<f32>(film * 1.02, film, film * 0.96);
-  } else {
-    let vig = clamp(1.0 - (nx * nx + ny * ny) * 0.24, 0.56, 1.0);
-    let curve = select(1.0 - 2.0 * (1.0 - lum) * (1.0 - lum), 2.0 * lum * lum, lum < 0.5);
-    let boost = 0.72 + 0.42 * curve;
-    let warm = clamp((lum - 0.38) * 1.4, 0.0, 1.0);
-    let cool = clamp((0.55 - lum) * 1.4, 0.0, 1.0);
-    styled = vec3<f32>((src.r * boost + warm * 24.0 - cool * 14.0) * vig, (src.g * boost + warm * 6.0 + cool * 8.0) * vig, (src.b * boost - warm * 18.0 + cool * 26.0) * vig);
   }
   var out = src.rgb * (1.0 - vi_u.mix) + styled * vi_u.mix;
   out = video_hud(vec3<f32>(video_clamp_byte(out.r), video_clamp_byte(out.g), video_clamp_byte(out.b)), i32(gid.x), i32(gid.y));
@@ -1131,14 +1171,16 @@ fn depth_downsample(@builtin(global_invocation_id) gid: vec3<u32>) {
 @compute @workgroup_size(16, 16)
 fn depth_upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= rs_u.dw || gid.y >= rs_u.dh) { return; }
-  let sx = (f32(gid.x) + 0.5) * f32(rs_u.sw) / f32(rs_u.dw) - 0.5;
-  let sy = (f32(gid.y) + 0.5) * f32(rs_u.sh) / f32(rs_u.dh) - 0.5;
-  let x0 = u32(clamp(floor(sx), 0.0, f32(rs_u.sw - 1u)));
-  let y0 = u32(clamp(floor(sy), 0.0, f32(rs_u.sh - 1u)));
+  let max_x = f32(rs_u.sw - 1u);
+  let max_y = f32(rs_u.sh - 1u);
+  let sx = clamp((f32(gid.x) + 0.5) * f32(rs_u.sw) / f32(rs_u.dw) - 0.5, 0.0, max_x);
+  let sy = clamp((f32(gid.y) + 0.5) * f32(rs_u.sh) / f32(rs_u.dh) - 0.5, 0.0, max_y);
+  let x0 = u32(floor(sx));
+  let y0 = u32(floor(sy));
   let x1 = min(x0 + 1u, rs_u.sw - 1u);
   let y1 = min(y0 + 1u, rs_u.sh - 1u);
-  let fx = clamp(sx - floor(sx), 0.0, 1.0);
-  let fy = clamp(sy - floor(sy), 0.0, 1.0);
+  let fx = sx - floor(sx);
+  let fy = sy - floor(sy);
   let top = mix(rs_src[y0 * rs_u.sw + x0], rs_src[y0 * rs_u.sw + x1], fx);
   let bottom = mix(rs_src[y1 * rs_u.sw + x0], rs_src[y1 * rs_u.sw + x1], fx);
   rs_dst[gid.y * rs_u.dw + gid.x] = mix(top, bottom, fy);
@@ -1687,15 +1729,26 @@ export class WebGpuStudioEngine {
     return { ...result, routeBranch: kind === "auto" ? "tone_stretch" : kind === "film" ? "film_grade" : "night_boost" };
   }
 
-  async runVideoStylize(rgba, w, h, params = {}, imageKey = null) {
+  async runVideoStylize(rgba, w, h, params = {}, imageKey = null, nodeName = "video_fx") {
     if (!this.ready) throw new Error("WebGPU engine not initialized");
     const pipe = this._ensureVideoPipeline();
-    const style = String(params.style || "cinema").toLowerCase();
-    const styleCode = style === "retro_crt" || style === "crt" ? 1 : style === "duotone" ? 2 : style === "bw_noir" || style === "noir" ? 3 : 0;
-    const mix = clampNum(Number(params.intensity) / 100, 0, 1, 0.8);
+    const style = String(params.style ?? params.video_style ?? "cinema").toLowerCase();
+    const styleCode =
+      style === "cinema"
+        ? 0
+        : style === "retro_crt" || style === "crt"
+          ? 1
+          : style === "duotone"
+            ? 2
+            : style === "bw_noir" || style === "noir"
+              ? 3
+              : 4;
+    const rawIntensity = params.intensity ?? params.video_intensity;
+    const mix = clampNum(Number(rawIntensity) / 100, 0, 1, 0.8);
     const audioLevel = clampNum(params.audio_level, 0, 1, 0.35);
     const progress = clampNum(params.frame_progress, 0, 1, 0);
     const chromaShift = styleCode === 1 ? Math.max(1, Math.round(w * 0.004 * mix)) : 0;
+    const reactive = params.audio_reactive === false || params.audio_reactive === "false" ? 0 : 1;
     return this._runSinglePass(
       pipe,
       rgba,
@@ -1710,9 +1763,9 @@ export class WebGpuStudioEngine {
         dv.setFloat32(o + 20, audioLevel, true);
         dv.setFloat32(o + 24, progress, true);
         dv.setFloat32(o + 28, chromaShift, true);
-        dv.setUint32(o + 32, params.audio_reactive === false ? 0 : 1, true);
+        dv.setUint32(o + 32, reactive, true);
       },
-      "video_fx",
+      nodeName,
       imageKey,
     );
   }
@@ -1773,7 +1826,16 @@ export class WebGpuStudioEngine {
     slab.flush();
 
     const enc = this.device.createCommandEncoder({ label: "model-resize-normalize" });
-    this._dispatch2d(enc, pipe, [uniform, { buffer: pool.srcRgba }, { buffer: output, size: bytes }], Math.ceil(dw / 16), Math.ceil(dh / 16));
+    // Bypass _bindGroupCache because `output` is a per-call ephemeral GPUBuffer.
+    this._dispatch2d(
+      enc,
+      pipe,
+      [uniform, { buffer: pool.srcRgba }, { buffer: output, size: bytes }],
+      Math.ceil(dw / 16),
+      Math.ceil(dh / 16),
+      undefined,
+      false,
+    );
     this._endPass(enc);
     this.device.queue.submit([enc.finish()]);
     return {
@@ -1861,6 +1923,20 @@ export class WebGpuStudioEngine {
     return id;
   }
 
+  _createBindGroup(pipeline, bindings) {
+    return this.device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: bindings.map((resource, binding) => ({
+        binding,
+        // Binding 0 uses a dynamic offset. Its bind-group resource must stay at
+        // offset zero; the slab slot is supplied to setBindGroup() below.
+        resource: binding === 0
+          ? { buffer: resource.buffer, size: resource.size || undefined }
+          : resource,
+      })),
+    });
+  }
+
   _bindGroup(pipeline, bindings) {
     const key = this._pipelineId(pipeline) + ":" + bindings
       .map((resource, binding) => binding === 0
@@ -1869,19 +1945,7 @@ export class WebGpuStudioEngine {
       .join(",");
     let entry = this._bindGroupCache.get(key);
     if (entry) return entry;
-    entry = {
-      group: this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: bindings.map((resource, binding) => ({
-          binding,
-          // Binding 0 uses a dynamic offset. Its bind-group resource must stay at
-          // offset zero; the slab slot is supplied to setBindGroup() below.
-          resource: binding === 0
-            ? { buffer: resource.buffer, size: resource.size || undefined }
-            : resource,
-        })),
-      }),
-    };
+    entry = { group: this._createBindGroup(pipeline, bindings) };
     if (this._bindGroupCache.size >= 512) this._bindGroupCache.clear();
     this._bindGroupCache.set(key, entry);
     return entry;
@@ -1894,7 +1958,7 @@ export class WebGpuStudioEngine {
     this._passes.delete(encoder);
   }
 
-  _dispatch2d(encoder, pipeline, bindings, wgX, wgY, tsWrites = undefined) {
+  _dispatch2d(encoder, pipeline, bindings, wgX, wgY, tsWrites = undefined, cacheBindGroup = true) {
     if (tsWrites) this._endPass(encoder);
     let current = this._passes.get(encoder);
     if (!current) {
@@ -1903,7 +1967,9 @@ export class WebGpuStudioEngine {
       };
       this._passes.set(encoder, current);
     }
-    const bg = this._bindGroup(pipeline, bindings).group;
+    const bg = cacheBindGroup
+      ? this._bindGroup(pipeline, bindings).group
+      : this._createBindGroup(pipeline, bindings);
     const dynamicOffset = bindings[0]?.offset || 0;
     current.pass.setPipeline(pipeline);
     current.pass.setBindGroup(0, bg, [dynamicOffset]);
@@ -2462,7 +2528,8 @@ export class WebGpuStudioEngine {
           { buffer: pool.rgbaA },
         ],
         wgX,
-        wgY
+        wgY,
+        startedComposeTs ? undefined : this._tsDesc(4, 5)
       );
     } else {
       this._dispatch2d(

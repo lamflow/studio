@@ -24,6 +24,12 @@ import { PIPELINE_KERNEL_LOADERS } from "virtual:studio-kernel-loaders";
 import { AI_MODELS, computeModelInputDims } from "../models.js";
 import { WebGpuStudioEngine, analyzeImageTelemetry } from "./webgpu-kernels.js";
 import { unpackPreparedModelInput } from "../model-input.js";
+import {
+  inspectRgbaGpuRoute,
+  parseVideoStylizeOptions,
+  resolveSmartEnhanceRoute,
+  yamlNumber,
+} from "./gpu-route-helpers.js";
 
 const MODEL_CACHE_NAME = "lmflow-studio-models-v1";
 const MAX_CACHE_ENTRIES = 1;
@@ -58,14 +64,32 @@ function computeWorkerImageSignature(rgba, width, height) {
   return `${width}x${height}:${(h >>> 0).toString(16)}`;
 }
 
+let workerRasterCanvas = null;
+let workerRasterCtx = null;
+
+function releaseWorkerRasterCanvas() {
+  if (workerRasterCanvas) {
+    workerRasterCanvas.width = 0;
+    workerRasterCanvas.height = 0;
+    workerRasterCanvas = null;
+    workerRasterCtx = null;
+  }
+}
+
 async function materializeRgbaMessage(msg) {
   let rgba;
   if (msg.imageBitmap && typeof OffscreenCanvas !== "undefined") {
     try {
-      const canvas = new OffscreenCanvas(msg.width, msg.height);
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(msg.imageBitmap, 0, 0, msg.width, msg.height);
-      const data = ctx.getImageData(0, 0, msg.width, msg.height).data;
+      if (!workerRasterCanvas) {
+        workerRasterCanvas = new OffscreenCanvas(msg.width, msg.height);
+        workerRasterCtx = workerRasterCanvas.getContext("2d", { willReadFrequently: true });
+      } else {
+        if (workerRasterCanvas.width !== msg.width) workerRasterCanvas.width = msg.width;
+        if (workerRasterCanvas.height !== msg.height) workerRasterCanvas.height = msg.height;
+      }
+      workerRasterCtx.globalCompositeOperation = "copy";
+      workerRasterCtx.drawImage(msg.imageBitmap, 0, 0, msg.width, msg.height);
+      const data = workerRasterCtx.getImageData(0, 0, msg.width, msg.height).data;
       rgba = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
         ? new Uint8Array(data.buffer)
         : new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
@@ -504,13 +528,35 @@ async function runSessionWithFallback(
     }
     return new ort.Tensor("float32", inputTensorData, inputShape);
   };
+  const disposeOutputs = () => {
+    if (outputs) {
+      for (const tensor of Object.values(outputs)) {
+        tensor?.dispose?.();
+      }
+      outputs = null;
+    }
+  };
+  const runAndRead = async (entry, useGpu) => {
+    inputTensor = makeInput(useGpu);
+    outputs = await entry.session.run({ [entry.inputName]: inputTensor });
+    const outTensor = outputs[entry.outputName];
+    const rawData =
+      typeof outTensor.getData === "function" ? await outTensor.getData() : outTensor.data;
+    const copied = new Float32Array(rawData.length);
+    copied.set(rawData);
+    const outDims = Array.from(outTensor.dims || []);
+    return { copied, outDims };
+  };
   try {
+    let copied, outDims;
     try {
-      inputTensor = makeInput(sessEntry.isGpu);
-      outputs = await sessEntry.session.run({ [sessEntry.inputName]: inputTensor });
+      // Keep getData() inside the fallback try/catch so deferred GPU readback
+      // failures with preferredOutputLocation: "gpu-buffer" cleanly fall back.
+      ({ copied, outDims } = await runAndRead(sessEntry, sessEntry.isGpu));
     } catch (runErr) {
       if (sessEntry.isGpu) {
         console.warn("[studio-worker] WebGPU model run failed, falling back to CPU:", runErr);
+        disposeOutputs();
         inputTensor?.dispose?.();
         inputTensor = null;
         sessionCache.delete(modelId);
@@ -540,18 +586,11 @@ async function runSessionWithFallback(
         };
         sessionCache.set(modelId, sessEntry);
         t0 = performance.now();
-        inputTensor = makeInput(false);
-        outputs = await sessEntry.session.run({ [sessEntry.inputName]: inputTensor });
+        ({ copied, outDims } = await runAndRead(sessEntry, false));
       } else {
         throw runErr;
       }
     }
-    const outTensor = outputs[sessEntry.outputName];
-    const rawData =
-      typeof outTensor.getData === "function" ? await outTensor.getData() : outTensor.data;
-    const copied = new Float32Array(rawData.length);
-    copied.set(rawData);
-    const outDims = Array.from(outTensor.dims || []);
     const ms = Math.max(0.1, Number((performance.now() - t0).toFixed(2)));
     return { data: copied, dims: outDims, ms, sessEntry };
   } finally {
@@ -764,53 +803,32 @@ function buildUniformTileStarts(totalLen, tileLen, stride) {
   return starts;
 }
 
-function yamlNumber(yaml, key, fallback, kernelName = null) {
-  const text = String(yaml || "");
-  const numberPattern = "([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)";
-  let scope = text;
-  if (kernelName) {
-    const lines = text.split("\n");
-    const kernelLine = new RegExp("^\\s*kernel:\\s*" + kernelName + "\\s*(?:#.*)?$");
-    let start = -1;
-    for (let i = 0; i < lines.length; i += 1) {
-      if (kernelLine.test(lines[i])) { start = i; break; }
-    }
-    if (start >= 0) {
-      let end = lines.length;
-      for (let i = start + 1; i < lines.length; i += 1) {
-        if (/^\s*-\s+name:\s*/.test(lines[i])) { end = i; break; }
-      }
-      scope = lines.slice(start, end).join("\n");
-    }
-  }
-  const match = scope.match(new RegExp("^\\s*" + key + ":\\s*" + numberPattern + "\\s*$", "m"));
-  const value = match ? Number(match[1]) : Number(fallback);
-  return Number.isFinite(value) ? value : Number(fallback);
-}
-
-function inspectRgbaGpuRoute(yaml) {
-  const kernelNames = [...new Set([...String(yaml || "").matchAll(/\bkernel:\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
-  if (kernelNames.length === 1 && kernelNames[0] === "AvVideoStylize") {
-    return { kind: "video" };
-  }
-  const allowed = new Set(["StudioImageAnalyze", "StudioRouteJoin", "StudioLowLightBoost", "StudioAutoTone", "StudioFilmGrade"]);
-  if (
-    kernelNames.includes("StudioImageAnalyze") &&
-    kernelNames.every((name) => allowed.has(name)) &&
-    /type:\s*route\b/.test(yaml) &&
-    /mode:\s*first\b/.test(yaml) &&
-    /metadata:\s*mean_luma\s*,\s*op:\s*lt\b/.test(yaml) &&
-    /metadata:\s*contrast\s*,\s*op:\s*lt\b/.test(yaml)
-  ) {
-    return { kind: "color", kernelNames };
-  }
-  return null;
-}
-
 function postSinglePassGpuResult(msg, gpuRes, meta, lang, extra = {}, nodeName = "video_fx", kernelName = "AvVideoStylize") {
-  const durationMs = Number(gpuRes.timings?.video_fx ?? gpuRes.timings?.auto_tone ?? gpuRes.timings?.film_grade ?? gpuRes.timings?.low_light ?? 0);
+  const durationMs = Number(
+    gpuRes.timings?.[nodeName] ??
+      gpuRes.timings?.video_fx ??
+      gpuRes.timings?.auto_tone ??
+      gpuRes.timings?.film_grade ??
+      gpuRes.timings?.low_light ??
+      0
+  );
+  const timings = { ...(gpuRes.timings || {}), [nodeName]: durationMs };
+  const baseStat = gpuRes.nodeStats?.[0] || {
+    calls: 1,
+    totalProcessUs: Math.round(durationMs * 1000),
+    maxProcessUs: Math.round(durationMs * 1000),
+  };
+  const nodeStats = [
+    {
+      ...baseStat,
+      nodeName,
+      kernelName,
+      calls: baseStat.calls ?? 1,
+      processed: baseStat.processed ?? 1,
+    },
+  ];
   const timeline = buildLinearTimeline([
-    { id: nodeName, label: kernelName, kernel: kernelName, durationMs, backend: "webgpu" },
+    { id: nodeName, label: nodeName, kernel: kernelName, durationMs, backend: "webgpu" },
   ]);
   self.postMessage(
     {
@@ -820,8 +838,8 @@ function postSinglePassGpuResult(msg, gpuRes, meta, lang, extra = {}, nodeName =
         rgbaBuffer: gpuRes.rgba.buffer,
         width: gpuRes.width,
         height: gpuRes.height,
-        timings: gpuRes.timings,
-        nodeStats: gpuRes.nodeStats,
+        timings,
+        nodeStats,
         timeline,
         dot: "",
         steps: gpuRes.steps,
@@ -868,6 +886,7 @@ self.onmessage = async (event) => {
     if (type === "release_resources") {
       closeFeedbackSession();
       closeAudioSession();
+      releaseWorkerRasterCanvas();
       matteCache.clear();
       depthCache.clear();
       srCache.clear();
@@ -882,6 +901,7 @@ self.onmessage = async (event) => {
     if (type === "clear_model_cache") {
       closeFeedbackSession();
       closeAudioSession();
+      releaseWorkerRasterCanvas();
       await releaseAllSessions();
       matteCache.clear();
       depthCache.clear();
@@ -952,14 +972,16 @@ self.onmessage = async (event) => {
 
       if (tryGpuSpecial && gpuRoute.kind === "video") {
         try {
+          const videoOpts = parseVideoStylizeOptions(msg.yaml, msg.params);
           const gpuRes = await webgpuEngine.runVideoStylize(
             rgba,
             msg.width,
             msg.height,
-            msg.params || {},
+            videoOpts,
             msg.liveMode ? null : msg.imageKey || null,
+            gpuRoute.nodeName,
           );
-          postSinglePassGpuResult(msg, gpuRes, meta, lang, {}, "video_fx", "AvVideoStylize");
+          postSinglePassGpuResult(msg, gpuRes, meta, lang, {}, gpuRoute.nodeName, "AvVideoStylize");
           return;
         } catch (gpuErr) {
           console.warn("[studio-worker] WebGPU video compute failed, falling back to CPU:", gpuErr);
@@ -971,13 +993,7 @@ self.onmessage = async (event) => {
           const tAnalyze = performance.now();
           const telemetry = analyzeImageTelemetry(rgba, msg.width, msg.height);
           const analyzeMs = Math.max(0.01, performance.now() - tAnalyze);
-          const darkThreshold = yamlNumber(msg.yaml, "dark_threshold", 0.35);
-          const contrastThreshold = yamlNumber(msg.yaml, "contrast_threshold", 0.12);
-          const branch = telemetry.mean_luma < darkThreshold
-            ? { kind: "lowlight", node: "night_boost", kernel: "StudioLowLightBoost", route: "night_boost" }
-            : telemetry.contrast < contrastThreshold
-              ? { kind: "auto", node: "tone_stretch", kernel: "StudioAutoTone", route: "tone_stretch" }
-              : { kind: "film", node: "film_grade", kernel: "StudioFilmGrade", route: "film_grade" };
+          const { branch, skippedNodes, outputMeta } = resolveSmartEnhanceRoute(gpuRoute, telemetry);
           const gpuRes = await webgpuEngine.runColorKernel(
             branch.kind,
             rgba,
@@ -991,16 +1007,15 @@ self.onmessage = async (event) => {
             msg.liveMode ? null : msg.imageKey || null,
           );
           const gradeMs = Number(gpuRes.timings[branch.kind === "auto" ? "auto_tone" : branch.kind === "film" ? "film_grade" : "low_light"] || 0);
-          const timings = { analyze: Number(analyzeMs.toFixed(2)), [branch.node]: gradeMs };
+          const timings = { [gpuRoute.analyzeNode]: Number(analyzeMs.toFixed(2)), [branch.node]: gradeMs };
           const nodeStats = [
-            { nodeName: "analyze", kernelName: "StudioImageAnalyze", calls: 1, processed: 1, totalProcessUs: Math.round(analyzeMs * 1000), maxProcessUs: Math.round(analyzeMs * 1000) },
+            { nodeName: gpuRoute.analyzeNode, kernelName: "StudioImageAnalyze", calls: 1, processed: 1, totalProcessUs: Math.round(analyzeMs * 1000), maxProcessUs: Math.round(analyzeMs * 1000) },
             { ...(gpuRes.nodeStats[0] || {}), nodeName: branch.node, kernelName: branch.kernel, calls: 1, processed: 1 },
           ];
           const timeline = buildLinearTimeline([
-            { id: "analyze", label: "StudioImageAnalyze", kernel: "StudioImageAnalyze", durationMs: analyzeMs, backend: "cpu" },
+            { id: gpuRoute.analyzeNode, label: "StudioImageAnalyze", kernel: "StudioImageAnalyze", durationMs: analyzeMs, backend: "cpu" },
             { id: branch.node, label: branch.kernel, kernel: branch.kernel, durationMs: gradeMs, backend: "webgpu" },
           ]);
-          const skippedNodes = gpuRoute.kernelNames.filter((name) => name.startsWith("Studio") && !["StudioImageAnalyze", branch.kernel].includes(name));
           self.postMessage(
             {
               id,
@@ -1012,7 +1027,7 @@ self.onmessage = async (event) => {
                 timings,
                 nodeStats,
                 skippedNodes,
-                outputMeta: { metadata: { ...telemetry, route_branch: branch.route } },
+                outputMeta,
                 timeline,
                 dot: "",
                 steps: 3,
@@ -1188,6 +1203,25 @@ self.onmessage = async (event) => {
       const yaml = String(msg.yaml || "");
       const hasBackEdges = /(^|\n)\s*back_edges\s*:/m.test(yaml);
       const iterations = Math.max(2, Math.min(14, Number(msg.iterations || 5)));
+
+      const gpuRoute = !hasBackEdges ? inspectRgbaGpuRoute(yaml) : null;
+      if (gpuRoute?.kind === "video" && (await canUseWebGpu())) {
+        try {
+          const videoOpts = parseVideoStylizeOptions(yaml, msg.params);
+          const gpuRes = await webgpuEngine.runVideoStylize(
+            rgba,
+            msg.width,
+            msg.height,
+            videoOpts,
+            null,
+            gpuRoute.nodeName,
+          );
+          postSinglePassGpuResult(msg, gpuRes, meta, lang, {}, gpuRoute.nodeName, "AvVideoStylize");
+          return;
+        } catch (gpuErr) {
+          console.warn("[studio-worker] WebGPU custom video compute failed, falling back to CPU:", gpuErr);
+        }
+      }
 
       if (!msg.silent) {
         self.postMessage({
@@ -1502,7 +1536,7 @@ self.onmessage = async (event) => {
       };
       const tailId = msg.slug === "silhouette" ? "silhouette" : "compose";
       const timeline = buildLinearTimeline([
-        { id: "pre", label: "ResizeNormalize", kernel: "StudioResizeNormalize", durationMs: timings.pre, backend: "cpu", cached: cacheHit },
+        { id: "pre", label: "ResizeNormalize", kernel: "StudioResizeNormalize", durationMs: timings.pre, backend: cachedMatte.preBackend || "cpu", cached: cacheHit },
         { id: "onnx", label: lbl, kernel: "AI Matting", durationMs: timings.onnx, backend: cachedMatte.isGpu ? "webgpu" : "ai", cached: cacheHit },
         { id: "upsample", label: "MatteUpsample", kernel: "StudioMatteUpsample", durationMs: timings.upsample || 0.2, backend: postBackend },
         { id: "refine", label: "GuidedRefine", kernel: "StudioGuidedRefine", durationMs: timings.refine || 0.5, backend: postBackend },
@@ -1740,7 +1774,7 @@ self.onmessage = async (event) => {
         ...postParsed.timings,
       };
       const timeline = buildLinearTimeline([
-        { id: "pre", label: "ResizeNormalize", kernel: "StudioResizeNormalize", durationMs: timings.pre, backend: "cpu", cached: cacheHit },
+        { id: "pre", label: "ResizeNormalize", kernel: "StudioResizeNormalize", durationMs: timings.pre, backend: cachedDepth.preBackend || "cpu", cached: cacheHit },
         { id: "onnx", label: lbl, kernel: "AI Depth", durationMs: timings.onnx, backend: cachedDepth.isGpu ? "webgpu" : "ai", cached: cacheHit },
         { id: "depth_norm", label: "DepthRefine", kernel: "StudioDepthNormalize", durationMs: timings.depth_norm || 0.5, backend: postBackend },
         { id: "bokeh", label: "OpticalBokeh", kernel: "StudioDepthBokeh", durationMs: timings.bokeh || 0.8, backend: postBackend },

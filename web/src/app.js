@@ -2912,6 +2912,7 @@ async function runAvVideoGraphWasm(videoYaml, srcCanvas, dstCanvas, lang) {
     lang,
     reuseResultCanvas: dstCanvas,
     silent: true,
+    liveMode: true,
   });
   if (out?.resultCanvas && dstCanvas && out.resultCanvas !== dstCanvas) {
     dstCanvas.width = out.resultCanvas.width;
@@ -3219,9 +3220,23 @@ function stopAvStudioWorkbench(silent = false) {
 /* ==========================================================
    RUN REAL LMFLOW ENGINE IMAGE PIPELINE
    ========================================================== */
+function ensureAlphaMaskIfNeeded() {
+  if (
+    state.viewMode === "alpha" &&
+    state.ppl?.supportsMaskView &&
+    !state.maskCanvas &&
+    state.resultCanvas &&
+    !state.running &&
+    !state.webcamActive
+  ) {
+    runCurrentImagePipeline();
+  }
+}
+
 async function runCurrentImagePipeline() {
   if (!state.ppl || state.ppl.category !== "image" || !state.sourceCanvas) return;
   const token = ++state.runToken;
+  const requestedMaskView = state.viewMode === "alpha";
   state.running = true;
   state.awaitingModelDownload = false;
   state.lastRunError = null;
@@ -3268,7 +3283,10 @@ async function runCurrentImagePipeline() {
         reuseResultCanvas: state.resultCanvas,
         reuseMaskCanvas: state.maskCanvas,
         bgCanvas: state.ppl?.slug === "matting" && state.params.bg_mode === "custom" ? getCustomBackdropCanvas() : null,
-        readAlpha: state.viewMode === "alpha",
+        // Depth Bokeh always needs depthBytes for click-to-refocus in Compare/Result views;
+        // heatmap canvas rendering stays gated to Alpha view.
+        readAlpha: state.viewMode === "alpha" || state.ppl?.slug === "depth-bokeh",
+        renderMaskCanvas: state.viewMode === "alpha",
       }
     );
     if (token !== state.runToken) {
@@ -3342,6 +3360,11 @@ async function runCurrentImagePipeline() {
       banner.classList.add("hidden");
       barTrack.classList.add("hidden");
       syncSidebarCtaUi();
+      // If the user switched to Alpha view while a non-alpha run was in flight,
+      // immediately run a cache-hit pass to materialize the mask canvas.
+      if (!requestedMaskView && !state.lastRunError) {
+        ensureAlphaMaskIfNeeded();
+      }
     }
   }
 }
@@ -4628,9 +4651,7 @@ function wireEvents() {
     state.viewMode = btn.dataset.view;
     syncViewTabs();
     drawAfterCanvas();
-    if (state.viewMode === "alpha" && !state.maskCanvas && state.resultCanvas && !state.running && !state.webcamActive) {
-      runCurrentImagePipeline();
-    }
+    ensureAlphaMaskIfNeeded();
   });
 
   $("modelPromptRunBtn").addEventListener("click", () => {
@@ -5260,6 +5281,7 @@ function wireEvents() {
       state.viewMode = "alpha";
       syncViewTabs();
       drawAfterCanvas();
+      ensureAlphaMaskIfNeeded();
       return;
     }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

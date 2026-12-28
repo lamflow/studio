@@ -50,6 +50,9 @@ jobs:
       - name: Run CPU/GPU model input mapping regression tests
         run: npm run test:models
 
+      - name: Run WebGPU route, option-parsing & worker regression tests
+        run: npm run test:gpu-routes
+
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
         with:

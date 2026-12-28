@@ -22,9 +22,9 @@ use crate::buffer::{
 
 /// Fast O(1)-per-pixel cache-friendly row-major separable box mean filter over `w x h`.
 ///
-/// Uses f32 sliding sums instead of an f64 prefix array. The filter inputs used by
-/// Studio are normalized image values, so f32 precision is ample and the hot loops
-/// can be auto-vectorized with WASM SIMD128.
+/// Uses f32 sliding sums instead of an f64 prefix array so the hot vertical loops
+/// auto-vectorize cleanly with WASM SIMD128 (trading up to a few ULP of f32
+/// accumulation drift on wide rows for substantially faster WASM execution).
 pub(crate) fn box_mean(
     src: &[f32],
     w: usize,
