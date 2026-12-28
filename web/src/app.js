@@ -2853,7 +2853,8 @@ function syncAvStageUi() {
   const camBtn = $("avCamRecBtn");
   if (camBtn) {
     camBtn.classList.toggle("recording", state.avCamRecording);
-    camBtn.textContent = state.avCamRecording ? t("avCamRecStopBtn") : t("avCamRecBtn");
+    const camLabel = $("avCamRecLabel") || camBtn;
+    camLabel.textContent = state.avCamRecording ? t("avCamRecStopBtn") : t("avCamRecBtn");
     camBtn.disabled = state.avExporting;
   }
   const camPill = $("avCamRecPill");
@@ -2868,7 +2869,8 @@ function syncAvStageUi() {
   const micBtn = $("avMicDubBtn");
   if (micBtn) {
     micBtn.classList.toggle("recording", state.avMicRecording);
-    micBtn.textContent = state.avMicRecording ? t("avMicDubStopBtn") : t("avMicDubBtn");
+    const micLabel = $("avMicDubLabel") || micBtn;
+    micLabel.textContent = state.avMicRecording ? t("avMicDubStopBtn") : t("avMicDubBtn");
     micBtn.disabled = state.avCamRecording || state.avExporting;
   }
   const upVidBtn = $("avUploadVideoBtn");
@@ -4512,30 +4514,7 @@ function wireEvents() {
     e.target.value = "";
   });
 
-  // Clipboard paste button + global Ctrl+V / Cmd+V listener
-  $("pasteTriggerBtn")?.addEventListener("click", async () => {
-    if (!state.ppl || state.ppl.category !== "image") return;
-    if (navigator.clipboard && typeof navigator.clipboard.read === "function") {
-      try {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          const imgType = item.types.find((tp) => tp.startsWith("image/"));
-          if (imgType) {
-            const blob = await item.getType(imgType);
-            const file = new File([blob], "clipboard-image.png", { type: imgType });
-            loadUserImageFile(file);
-            showToast(t("toastPastedImage"));
-            return;
-          }
-        }
-        showToast(t("toastPasteNoImage"));
-        return;
-      } catch {
-        // Fall through to keyboard shortcut hint
-      }
-    }
-    showToast(t("toastPasteHint"));
-  });
+  // Global Ctrl+V / Cmd+V clipboard image paste listener
   document.addEventListener("paste", (e) => {
     if (!state.activeSlug || !state.ppl || state.ppl.category !== "image") return;
     const active = document.activeElement;

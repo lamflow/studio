@@ -9,7 +9,7 @@
   "categoryLabel": "图像",
   "categoryLabelEn": "Image",
   "featured": false,
-  "supportsWebcam": true,
+  "supportsWebcam": false,
   "author": {
     "name": "LMFlow-AI",
     "github": "lmflow-ai"
