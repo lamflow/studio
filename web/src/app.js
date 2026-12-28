@@ -194,6 +194,9 @@ const state = {
   avPlayProgress: 0,
   avExporting: false,
   avMicRecording: false,
+  avCamRecording: false,
+  avCamWithAudio: true,
+  avCamElapsedSec: 0,
   // Live webcam state
   webcamActive: false,
   webcamPaused: false,
@@ -1681,7 +1684,10 @@ function syncSidebarCtaUi() {
   if (isBrowserAvPipeline(ppl)) {
     copyImgBtn?.classList.add("hidden");
     genBtn.dataset.ctaAction = "av-export";
-    if (state.avExporting) {
+    if (state.avCamRecording) {
+      genBtn.textContent = t("ctaAvRecording");
+      genBtn.disabled = true;
+    } else if (state.avExporting) {
       genBtn.textContent = t("ctaAvExporting");
       genBtn.disabled = true;
     } else if (state.running) {
@@ -1693,7 +1699,7 @@ function syncSidebarCtaUi() {
     }
     expBtn.textContent = t("avReprocessBtn");
     expBtn.dataset.ctaAction = "av-reprocess";
-    expBtn.classList.toggle("hidden", state.avExporting);
+    expBtn.classList.toggle("hidden", state.avExporting || state.avCamRecording);
     return;
   }
 
@@ -2791,10 +2797,14 @@ function syncAvStageUi() {
   const ctrl = getAvCtrl();
   const badge = $("avSourceBadge");
   if (badge) {
-    const name = ctrl.sourceKind === "sample"
-      ? pick(AV_SAMPLES.find((s) => s.id === ctrl.sampleId) || AV_SAMPLES[0], "label")
-      : ctrl.videoFileName;
-    badge.textContent = name + " · " + ctrl.width + "×" + ctrl.height + " · " + ctrl.durationSec.toFixed(1) + "s";
+    if (state.avCamRecording) {
+      badge.textContent = t("avCamBadgeLive", { w: ctrl.camPreviewWidth, h: ctrl.camPreviewHeight });
+    } else {
+      const name = ctrl.sourceKind === "sample"
+        ? pick(AV_SAMPLES.find((s) => s.id === ctrl.sampleId) || AV_SAMPLES[0], "label")
+        : ctrl.videoFileName;
+      badge.textContent = name + " · " + ctrl.width + "×" + ctrl.height + " · " + ctrl.durationSec.toFixed(1) + "s";
+    }
   }
   const audioMeta = $("avAudioMeta");
   if (audioMeta) {
@@ -2809,14 +2819,34 @@ function syncAvStageUi() {
     const showRestore = Boolean(ctrl.originalVideoAudio && (ctrl.audioSourceKind === "dub_file" || ctrl.audioSourceKind === "mic_dub"));
     restoreBtn.classList.toggle("hidden", !showRestore);
   }
+  const camBtn = $("avCamRecBtn");
+  if (camBtn) {
+    camBtn.classList.toggle("recording", state.avCamRecording);
+    camBtn.textContent = state.avCamRecording ? t("avCamRecStopBtn") : t("avCamRecBtn");
+    camBtn.disabled = state.avExporting;
+  }
+  const camPill = $("avCamRecPill");
+  if (camPill) {
+    camPill.classList.toggle("hidden", !state.avCamRecording);
+    if (state.avCamRecording) {
+      camPill.textContent = t(state.avCamWithAudio ? "avCamRecPill" : "avCamRecVideoOnlyPill", {
+        time: formatAudioTime(state.avCamElapsedSec),
+      });
+    }
+  }
   const micBtn = $("avMicDubBtn");
   if (micBtn) {
     micBtn.classList.toggle("recording", state.avMicRecording);
     micBtn.textContent = state.avMicRecording ? t("avMicDubStopBtn") : t("avMicDubBtn");
+    micBtn.disabled = state.avCamRecording || state.avExporting;
   }
+  const upVidBtn = $("avUploadVideoBtn");
+  if (upVidBtn) upVidBtn.disabled = state.avCamRecording || state.avExporting;
+  const upAudBtn = $("avUploadAudioBtn");
+  if (upAudBtn) upAudBtn.disabled = state.avCamRecording || state.avExporting;
   const playBtn = $("avPlayBtn");
   if (playBtn) {
-    playBtn.disabled = state.avExporting;
+    playBtn.disabled = state.avExporting || state.avCamRecording;
     playBtn.classList.toggle("playing", ctrl.playing);
     $("avPlayIcon").textContent = ctrl.playing ? "⏸" : "▶";
     $("avPlayLabel").textContent = ctrl.playing ? t("avPauseBtn") : t("avPlayBtn");
@@ -2863,28 +2893,84 @@ function loadAvSample(sampleId = "podcast_reel", shouldRun = true) {
   if (shouldRun) runCurrentAvStudioPipeline();
 }
 
-async function loadAvVideoFile(file) {
+async function loadAvVideoFile(file, { fallbackDurationSec = null, fromCamera = false } = {}) {
   if (!file) return;
   try {
     const ctrl = getAvCtrl();
-    const info = await ctrl.loadVideoFile(file);
+    const info = await ctrl.loadVideoFile(file, { fallbackDurationSec });
     state.avSampleId = null;
     state.avPlayProgress = 0;
     document.querySelectorAll("#avSamplePills .sample-pill").forEach((el) => el.classList.remove("active"));
     syncAvStageUi();
     redrawAvWaveform();
     showToast(
-      t("toastAvVideoLoaded", {
-        name: file.name,
-        w: info.width,
-        h: info.height,
-        dur: info.durationSec.toFixed(1),
-        audioTag: info.hasAudio ? t("toastAvVideoWithAudio") : t("toastAvVideoSilent"),
-      })
+      fromCamera
+        ? t("toastAvCamDone", { dur: info.durationSec.toFixed(1) })
+        : t("toastAvVideoLoaded", {
+            name: file.name,
+            w: info.width,
+            h: info.height,
+            dur: info.durationSec.toFixed(1),
+            audioTag: info.hasAudio ? t("toastAvVideoWithAudio") : t("toastAvVideoSilent"),
+          })
     );
     await runCurrentAvStudioPipeline();
   } catch (err) {
     showToast(err?.message || t("toastRunErr", { msg: String(err) }));
+  }
+}
+
+async function toggleAvCamCapture() {
+  const ctrl = getAvCtrl();
+  if (state.avCamRecording) {
+    try {
+      const captured = await ctrl.stopCameraCapture();
+      state.avCamRecording = false;
+      state.avCamElapsedSec = 0;
+      syncAvStageUi();
+      if (captured?.file) {
+        await loadAvVideoFile(captured.file, { fallbackDurationSec: captured.durationSec, fromCamera: true });
+      }
+    } catch (err) {
+      state.avCamRecording = false;
+      state.avCamElapsedSec = 0;
+      syncAvStageUi();
+      showToast(t("toastAvCamDenied", { msg: err?.message || String(err) }));
+    }
+    return;
+  }
+  if (state.avMicRecording) {
+    await ctrl.stopMicDub().catch(() => {});
+    state.avMicRecording = false;
+  }
+  try {
+    let lastPillUpdate = 0;
+    const res = await ctrl.startCameraCapture({
+      onTick: (elapsedSec, hasAudio) => {
+        state.avCamElapsedSec = elapsedSec;
+        state.avCamWithAudio = hasAudio;
+        const now = performance.now();
+        if (now - lastPillUpdate > 120) {
+          lastPillUpdate = now;
+          const camPill = $("avCamRecPill");
+          if (camPill) {
+            camPill.textContent = t(hasAudio ? "avCamRecPill" : "avCamRecVideoOnlyPill", {
+              time: formatAudioTime(elapsedSec),
+            });
+          }
+        }
+      },
+    });
+    state.avCamRecording = true;
+    state.avCamWithAudio = Boolean(res?.withAudio);
+    state.avCamElapsedSec = 0;
+    syncAvStageUi();
+    showToast(t(res?.withAudio ? "toastAvCamStart" : "toastAvCamStartNoAudio"));
+  } catch (err) {
+    state.avCamRecording = false;
+    state.avCamElapsedSec = 0;
+    syncAvStageUi();
+    showToast(t("toastAvCamDenied", { msg: err?.message || String(err) }));
   }
 }
 
@@ -3047,6 +3133,11 @@ function stopAvStudioWorkbench(silent = false) {
   if (avCtrl) {
     avCtrl.stop();
     avCtrl.exporting = false;
+    if (state.avCamRecording) {
+      avCtrl.stopCameraCapture({ discard: true }).catch(() => {});
+      state.avCamRecording = false;
+      state.avCamElapsedSec = 0;
+    }
     if (state.avMicRecording) {
       avCtrl.stopMicDub().catch(() => {});
       state.avMicRecording = false;
@@ -5222,6 +5313,7 @@ function wireEvents() {
     audioCtrl.seekFraction(frac);
   });
   // Browser Video + Audio dual-branch workbench listeners
+  $("avCamRecBtn")?.addEventListener("click", () => toggleAvCamCapture());
   $("avUploadVideoBtn")?.addEventListener("click", () => $("avVideoInput")?.click());
   $("avVideoInput")?.addEventListener("change", (e) => {
     const file = e.target.files?.[0];

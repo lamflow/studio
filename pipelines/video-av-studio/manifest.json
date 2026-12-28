@@ -1,7 +1,7 @@
 {
   "slug": "video-av-studio",
   "order": 14,
-  "featured": true,
+  "featured": false,
   "author": {
     "name": "LMFlow-AI",
     "github": "lmflow-ai"
@@ -20,8 +20,8 @@
   "defaultRuntime": "wasm",
   "nodeCountLabel": "4 节点音画双支路图",
   "nodeCountLabelEn": "4-Node Dual A/V Graph",
-  "summary": "无需安装本机引擎：纯浏览器 LMFlow WASM 同步处理视频画面与音轨，支持内置演示短片、本地 MP4 自动抽音、外部配音/麦克风配音与一键导出有声 MP4。",
-  "summaryEn": "Zero-install browser LMFlow WASM dual-branch Video + Audio studio: built-in reels, local MP4 audio extraction, external/mic dubbing, synced A/V preview, and MP4 export.",
+  "summary": "无需安装本机引擎：纯浏览器 LMFlow WASM 同步处理视频画面与音轨，支持内置短片、摄像头拍一段、本地 MP4 自动抽音、替换音轨/麦克风配音与一键导出有声 MP4。",
+  "summaryEn": "Zero-install browser LMFlow WASM dual-branch Video + Audio studio: built-in reels, webcam+mic clip capture, local MP4 audio extraction, external/mic dubbing, synced A/V preview, and MP4 export.",
   "description": "视频支路（AvVideoStylize）与音频支路（AvAudioNoiseGate → AvAudioVoiceFx → AvAudioMaster）全部通过 LMFlow WASM 算子图在浏览器内执行，音频支路实时能量驱动视频帧底部的音画联动波形条，最终经 Web Audio + Canvas MediaRecorder 同步封装为带音轨的 MP4 / WebM。",
   "descriptionEn": "Both the video frame branch (AvVideoStylize) and audio PCM branch (AvAudioNoiseGate → AvAudioVoiceFx → AvAudioMaster) run inside real LMFlow WASM graphs in your browser, linking audio RMS energy to a live reactive video HUD and exporting a muxed MP4 / WebM with sound.",
   "tags": [

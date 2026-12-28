@@ -1,13 +1,13 @@
 {
   "slug": "voice-changer",
   "order": 13,
-  "featured": true,
+  "featured": false,
   "author": {
     "name": "LMFlow-AI",
     "github": "lmflow-ai"
   },
-  "name": "语音变声器录音机",
-  "nameEn": "Voice Changer Recorder",
+  "name": "语音变声器",
+  "nameEn": "Voice Changer",
   "shortName": "语音变声",
   "shortNameEn": "Voice Changer",
   "category": "audio",
