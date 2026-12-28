@@ -77,6 +77,9 @@ export function hydrateYaml(ppl, params, extra = {}) {
   const fallbackExtra = {
     width: extra.width ?? 0,
     height: extra.height ?? 0,
+    sample_rate: extra.sample_rate ?? 24000,
+    audio_level: extra.audio_level ?? 0.35,
+    frame_progress: extra.frame_progress ?? 0,
     auto_normalize: extra.auto_normalize ?? Boolean(modelSpec?.autoNormalize),
   };
   return tpl.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {

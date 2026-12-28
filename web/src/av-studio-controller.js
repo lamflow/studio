@@ -1,13 +1,16 @@
 /**
- * LMFlow Studio Browser Video + Audio Controller (/studio/video-av-studio)
+ * LMFlow Studio Generic Browser Video / Video+Audio Controller
  *
- * Runs a complete dual-branch Video + Audio LMFlow pipeline 100% inside the browser
- * (ZERO lmflow studio server required):
- *  - Video branch: AvVideoStylize executed per frame inside lmflow::Graph WASM
- *  - Audio branch: AvAudioNoiseGate -> AvAudioVoiceFx -> AvAudioMaster in lmflow::Graph WASM
- *  - Audio-reactive coupling: per-frame RMS energy from the processed audio branch feeds
- *    the video branch's live audio_level option
- *  - Synced playback & real MP4/WebM export via Web Audio + Canvas MediaRecorder
+ * Runs ANY community `category: "video"` + `defaultRuntime: "wasm"` LMFlow pipeline
+ * 100% inside the browser (ZERO lmflow studio server required):
+ *  - Video branch (`rgba` -> video output): executed per frame inside lmflow::Graph WASM
+ *    (composing built-in Rust WASM kernels and/or lazy-loaded `pipelines/<slug>/kernels.mjs`)
+ *  - Optional audio branch (`audio` -> audio output): executed inside lmflow::Graph WASM,
+ *    or passed through cleanly for video-only pipelines
+ *  - Optional audio-reactive coupling: per-frame RMS energy feeds `{{audio_level}}` and
+ *    normalized timeline position feeds `{{frame_progress}}`
+ *  - Camera+Mic clip capture, local video/audio loading, mic dubbing, synced playback,
+ *    and real MP4/WebM muxed export via Web Audio + Canvas MediaRecorder
  */
 
 import {
@@ -17,6 +20,21 @@ import {
   formatAudioTime,
 } from "./audio-utils.js";
 import { pickRecordingMimeType, mimeTypeToVideoExt } from "./webcam-controller.js";
+import {
+  splitAvGraphYaml,
+  hydrateAvGraphTemplate,
+  buildAvBranchYamls,
+  buildAvVideoSubgraphYaml,
+  buildAvAudioSubgraphYaml,
+} from "./av-graph-splitter.js";
+
+export {
+  splitAvGraphYaml,
+  hydrateAvGraphTemplate,
+  buildAvBranchYamls,
+  buildAvVideoSubgraphYaml,
+  buildAvAudioSubgraphYaml,
+};
 
 export const AV_SAMPLES = [
   { id: "podcast_reel", label: "🎙️ 播客演播室", labelEn: "🎙️ Podcast Reel", durationSec: 4.2, width: 640, height: 360 },
@@ -291,77 +309,18 @@ export function sampleEnvelopeAt(envelope, tSec, binsPerSec = 30) {
   return envelope[idx];
 }
 
-export function buildAvVideoSubgraphYaml(params, { audioLevel = 0.35, frameProgress = 0 } = {}) {
-  const style = String(params?.video_style || "cinema");
-  const intensity = Number(params?.video_intensity ?? 80);
-  const reactive = Boolean(params?.audio_reactive ?? true);
-  const lvl = Number(clamp(audioLevel, 0, 1).toFixed(3));
-  const prog = Number(clamp(frameProgress, 0, 1).toFixed(4));
-  return [
-    "stats: full",
-    "executors:",
-    "  - { name: video_wasm, type: DelegatingExecutor }",
-    "input_ports: [rgba]",
-    "output_ports: [out]",
-    "nodes:",
-    "  - name: video_fx",
-    "    kernel: AvVideoStylize",
-    "    executor: video_wasm",
-    "    input_ports: [rgba]",
-    "    output_ports: [out]",
-    "    options:",
-    "      style: " + style,
-    "      intensity: " + intensity,
-    "      audio_reactive: " + reactive,
-    "      audio_level: " + lvl,
-    "      frame_progress: " + prog,
-  ].join("\n");
-}
-
-export function buildAvAudioSubgraphYaml(params) {
-  const gateDb = Number(params?.gate_db ?? -46);
-  const preset = String(params?.audio_preset || "podcast");
-  const pitch = Number(params?.pitch_semitones ?? 0);
-  const gainDb = Number(params?.audio_gain_db ?? 0);
-  return [
-    "stats: full",
-    "executors:",
-    "  - { name: audio_wasm, type: DelegatingExecutor }",
-    "input_ports: [audio]",
-    "output_ports: [out]",
-    "nodes:",
-    "  - name: a_gate",
-    "    kernel: AvAudioNoiseGate",
-    "    executor: audio_wasm",
-    "    input_ports: [audio]",
-    "    output_ports: [clean_audio]",
-    "    options:",
-    "      gate_db: " + gateDb,
-    "  - name: a_fx",
-    "    kernel: AvAudioVoiceFx",
-    "    executor: audio_wasm",
-    "    input_ports: [clean_audio]",
-    "    output_ports: [fx_audio]",
-    "    options:",
-    "      preset: " + preset,
-    "      pitch_semitones: " + pitch,
-    "  - name: a_master",
-    "    kernel: AvAudioMaster",
-    "    executor: audio_wasm",
-    "    input_ports: [fx_audio]",
-    "    output_ports: [out]",
-    "    options:",
-    "      gain_db: " + gainDb,
-    "      ceiling_db: -0.8",
-  ].join("\n");
-}
-
 export function mergeAvDualTelemetry(videoRes, audioRes) {
   const timings = { ...(videoRes?.timings || {}), ...(audioRes?.timings || {}) };
-  const nodeStats = [
-    ...(Array.isArray(videoRes?.nodeStats) ? videoRes.nodeStats : []),
-    ...(Array.isArray(audioRes?.nodeStats) ? audioRes.nodeStats : []),
-  ];
+  const videoStats = Array.isArray(videoRes?.nodeStats) ? videoRes.nodeStats : [];
+  const audioStats = Array.isArray(audioRes?.nodeStats) ? audioRes.nodeStats : [];
+  const nodeStats = [...videoStats, ...audioStats];
+  const backendByNode = new Map();
+  for (const entry of [
+    ...(Array.isArray(videoRes?.timeline) ? videoRes.timeline : []),
+    ...(Array.isArray(audioRes?.timeline) ? audioRes.timeline : []),
+  ]) {
+    if (entry?.id && entry.backend) backendByNode.set(entry.id, entry.backend);
+  }
   const timeline = [];
   let cursor = 0;
   for (const s of nodeStats) {
@@ -372,16 +331,22 @@ export function mergeAvDualTelemetry(videoRes, audioRes) {
       kernel: s.kernelName || s.nodeName,
       startMs: Number(cursor.toFixed(2)),
       durationMs: dur,
-      backend: "js",
+      backend: backendByNode.get(s.nodeName) || "js",
     });
     cursor += dur;
   }
+  const videoMs = videoStats.reduce((sum, s) => sum + Number(s.totalProcessUs || 0) / 1000, 0);
+  const audioMs = audioStats.reduce((sum, s) => sum + Number(s.totalProcessUs || 0) / 1000, 0);
   return {
     timings,
     nodeStats,
     timeline,
+    videoMs: Number(videoMs.toFixed(2)),
+    audioMs: Number(audioMs.toFixed(2)),
+    videoNodeCount: videoStats.length,
+    audioNodeCount: audioStats.length,
     steps: Number(videoRes?.steps || 0) + Number(audioRes?.steps || 0),
-    outputMeta: audioRes?.outputMeta || {},
+    outputMeta: { ...(videoRes?.outputMeta || {}), ...(audioRes?.outputMeta || {}) },
   };
 }
 
@@ -753,8 +718,10 @@ export class AvStudioController {
   }
 
   setProcessedAudio(samples, telemetry = null) {
-    this.processedAudio = samples;
-    this.audioEnvelope = computeAudioRmsEnvelope(samples, this.audioSampleRate);
+    this.processedAudio = samples && samples.length ? samples : null;
+    this.audioEnvelope = this.processedAudio
+      ? computeAudioRmsEnvelope(this.processedAudio, this.audioSampleRate)
+      : new Float32Array(0);
     this.lastAudioTelemetry = telemetry;
   }
 
@@ -798,7 +765,10 @@ export class AvStudioController {
     return lvl;
   }
 
-  async renderFrameAt(tSec, { params, runVideoGraph, seekFileVideo = true, lang = "zh" }) {
+  async renderFrameAt(
+    tSec,
+    { buildVideoYaml = null, ppl = null, params = null, runVideoGraph, seekFileVideo = true, lang = "zh" }
+  ) {
     const lvl = await this.drawRawFrameAt(tSec, { seekFileVideo });
     if (this.viewMode === "original" || !runVideoGraph) {
       if (this.displayCanvas) {
@@ -808,13 +778,22 @@ export class AvStudioController {
       return null;
     }
     const progress = this.durationSec > 0 ? clamp(tSec / this.durationSec, 0, 1) : 0;
-    const videoYaml = buildAvVideoSubgraphYaml(params, { audioLevel: lvl, frameProgress: progress });
+    const runtimeCtx = {
+      audioLevel: lvl,
+      frameProgress: progress,
+      width: this.width,
+      height: this.height,
+      sampleRate: this.audioSampleRate,
+    };
+    const videoYaml = buildVideoYaml
+      ? buildVideoYaml(runtimeCtx)
+      : buildAvVideoSubgraphYaml(ppl, params, runtimeCtx);
     const res = await runVideoGraph(videoYaml, this.rawCanvas, this.displayCanvas, lang);
     this.lastVideoTelemetry = res;
     return res;
   }
 
-  async play({ getParams, runVideoGraph, lang = "zh", startAt = null } = {}) {
+  async play({ buildVideoYaml = null, getParams = null, ppl = null, runVideoGraph, lang = "zh", startAt = null } = {}) {
     if (this.exporting) return;
     this.stop();
     const offset =
@@ -864,8 +843,8 @@ export class AvStudioController {
       this.onTimeUpdate?.(t, this.durationSec);
       if (!this.frameBusy) {
         this.frameBusy = true;
-        const params = getParams();
-        this.renderFrameAt(t, { params, runVideoGraph, seekFileVideo: false, lang })
+        const params = typeof getParams === "function" ? getParams() : null;
+        this.renderFrameAt(t, { buildVideoYaml, ppl, params, runVideoGraph, seekFileVideo: false, lang })
           .catch(() => {})
           .finally(() => { this.frameBusy = false; });
       }
@@ -892,7 +871,7 @@ export class AvStudioController {
     this.onPlayState?.({ playing: false, exporting: this.exporting });
   }
 
-  async exportMuxedVideo({ params, runVideoGraph, lang = "zh", onProgress = null } = {}) {
+  async exportMuxedVideo({ buildVideoYaml = null, ppl = null, params = null, runVideoGraph, lang = "zh", onProgress = null } = {}) {
     if (typeof window.MediaRecorder !== "function" || typeof this.displayCanvas?.captureStream !== "function") {
       throw new Error("当前浏览器不支持画布音视频封装导出 (MediaRecorder)");
     }
@@ -912,7 +891,7 @@ export class AvStudioController {
     let canvasStream = null;
     let recorder = null;
     try {
-      await this.renderFrameAt(0, { params, runVideoGraph, seekFileVideo: true, lang });
+      await this.renderFrameAt(0, { buildVideoYaml, ppl, params, runVideoGraph, seekFileVideo: true, lang });
       canvasStream = this.displayCanvas.captureStream(24);
       const tracks = [...canvasStream.getVideoTracks()];
       if (hasAudio && Ctx) {
@@ -954,7 +933,7 @@ export class AvStudioController {
         if (elapsedMs >= totalMs) break;
         const tSec = elapsedMs / 1000;
         this.currentTime = tSec;
-        await this.renderFrameAt(tSec, { params, runVideoGraph, seekFileVideo: false, lang });
+        await this.renderFrameAt(tSec, { buildVideoYaml, ppl, params, runVideoGraph, seekFileVideo: false, lang });
         frameCount += 1;
         const pct = clamp(elapsedMs / totalMs, 0, 0.99);
         this.onTimeUpdate?.(tSec, this.durationSec);

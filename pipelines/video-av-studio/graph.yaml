@@ -20,8 +20,8 @@ nodes:
       style: {{video_style}}
       intensity: {{video_intensity}}
       audio_reactive: {{audio_reactive}}
-      audio_level: 0.35
-      frame_progress: 0.0
+      audio_level: {{audio_level}}
+      frame_progress: {{frame_progress}}
 
   - name: a_gate
     kernel: AvAudioNoiseGate

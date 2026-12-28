@@ -28,7 +28,9 @@ import { StudioAudioController } from "./audio-controller.js";
 import {
   AV_SAMPLES,
   AvStudioController,
-  buildAvAudioSubgraphYaml,
+  splitAvGraphYaml,
+  buildAvBranchYamls,
+  buildAvVideoSubgraphYaml,
   mergeAvDualTelemetry,
 } from "./av-studio-controller.js";
 import {
@@ -189,9 +191,10 @@ const state = {
   audioMonitorEnabled: false,
   audioLastChunkMs: null,
   audioLivePeaks: null,
-  // Browser Video + Audio dual-branch workbench state (zero server)
+  // Browser Video / Video+Audio workbench state (zero server)
   avSampleId: "podcast_reel",
   avPlayProgress: 0,
+  avHasAudioBranch: true,
   avExporting: false,
   avMicRecording: false,
   avCamRecording: false,
@@ -1017,7 +1020,10 @@ async function renderCardThumbnail(canvas, ppl) {
   if (ppl.category === "video") {
     ctx.fillStyle = "#0f1522";
     ctx.fillRect(0, 0, w, h);
-    if (ppl.slug === "video-av-studio") {
+    if (isBrowserAvPipeline(ppl)) {
+      const hasAudioBranch = splitAvGraphYaml(ppl.yamlTemplate || "").hasAudioBranch;
+      const accentA = ppl.thumbnail?.accentA || "#34d399";
+      const accentB = ppl.thumbnail?.accentB || "#38bdf8";
       const bg = ctx.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, "#0b1120");
       bg.addColorStop(0.55, "#1e1b4b");
@@ -1043,14 +1049,14 @@ async function renderCardThumbnail(canvas, ppl) {
       ctx.beginPath();
       ctx.arc(sx, sy, 20, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(52,211,153,0.8)";
+      ctx.strokeStyle = accentA;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(sx, sy, 30, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = "#f8fafc";
       ctx.font = "700 13.5px system-ui, sans-serif";
-      ctx.fillText("VIDEO + AUDIO", fx + fw * 0.42, fy + fh * 0.45);
+      ctx.fillText(hasAudioBranch ? "VIDEO + AUDIO" : "BROWSER VIDEO", fx + fw * 0.42, fy + fh * 0.45);
       ctx.fillStyle = "#6ee7b7";
       ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText("BROWSER WASM · ZERO SERVER", fx + fw * 0.42, fy + fh * 0.66);
@@ -1064,7 +1070,7 @@ async function renderCardThumbnail(canvas, ppl) {
       for (let i = 0; i < 48; i++) {
         const bx = fx + 8 + (i / 48) * (fw - 16);
         const amp = (0.25 + 0.75 * Math.abs(Math.sin(i * 0.42) * Math.cos(i * 0.17))) * (wh * 0.4);
-        ctx.fillStyle = i % 2 === 0 ? "#34d399" : "#38bdf8";
+        ctx.fillStyle = i % 2 === 0 ? accentA : accentB;
         ctx.fillRect(bx, midY - amp, 3.2, amp * 2);
       }
       return;
@@ -1861,6 +1867,7 @@ function openPipeline(ppl, searchStr) {
   }
 
   if (isBrowserAv) {
+    state.avHasAudioBranch = splitAvGraphYaml(ppl.yamlTemplate || "").hasAudioBranch;
     renderAvSamplePills();
     const qsSample = new URLSearchParams(searchStr || "").get("sample");
     const initialSample = AV_SAMPLES.some((s) => s.id === qsSample)
@@ -1899,7 +1906,10 @@ function openPipeline(ppl, searchStr) {
   refreshInspector();
 
   if (isBrowserAv) {
-    runCurrentAvStudioPipeline();
+    const hasHashYaml = (window.location.hash || "").includes("yaml=");
+    if (!hasHashYaml) {
+      runCurrentAvStudioPipeline();
+    }
   } else if (isAudio) {
     const hasHashYaml = (window.location.hash || "").includes("yaml=");
     if (!hasHashYaml) {
@@ -2764,11 +2774,12 @@ function redrawAvWaveform() {
   const canvas = $("avWaveformCanvas");
   if (!canvas || !isBrowserAvPipeline(state.ppl)) return;
   const ctrl = getAvCtrl();
-  drawDualWaveform(canvas, ctrl.rawAudio, ctrl.processedAudio, {
+  const procTrack = state.avHasAudioBranch ? ctrl.processedAudio : ctrl.rawAudio;
+  drawDualWaveform(canvas, ctrl.rawAudio, procTrack, {
     progress: state.avPlayProgress,
     activeTrack: ctrl.viewMode === "original" ? "original" : "transformed",
     origLabel: t("audioWaveOrigLabel"),
-    procLabel: t("audioWaveProcLabel"),
+    procLabel: state.avHasAudioBranch ? t("audioWaveProcLabel") : t("audioWavePassthroughLabel"),
   });
 }
 
@@ -2778,10 +2789,27 @@ function renderAvTelemetry() {
   row.innerHTML = "";
   const ctrl = getAvCtrl();
   const pills = [];
-  const vMs = Number(state.timings.video_fx || 0);
-  const aMs = Number(state.timings.a_gate || 0) + Number(state.timings.a_fx || 0) + Number(state.timings.a_master || 0);
-  if (vMs > 0) pills.push({ text: "🎬 Video WASM " + vMs.toFixed(1) + " ms/f", hi: true });
-  if (aMs > 0) pills.push({ text: "🔊 Audio 3-node DSP " + aMs.toFixed(1) + " ms", hi: true });
+  const vStats = Array.isArray(ctrl.lastVideoTelemetry?.nodeStats) ? ctrl.lastVideoTelemetry.nodeStats : [];
+  const aStats = Array.isArray(ctrl.lastAudioTelemetry?.nodeStats) ? ctrl.lastAudioTelemetry.nodeStats : [];
+  const vMs = vStats.reduce((sum, s) => sum + Number(s.totalProcessUs || 0) / 1000, 0);
+  const aMs = aStats.reduce((sum, s) => sum + Number(s.totalProcessUs || 0) / 1000, 0);
+  const en = getLang() === "en";
+  if (vMs > 0) {
+    const vPrefix =
+      vStats.length > 1
+        ? (en ? `🎬 Video ${vStats.length}-node WASM ` : `🎬 视频 ${vStats.length} 节点 WASM `)
+        : "🎬 Video WASM ";
+    pills.push({ text: vPrefix + vMs.toFixed(1) + " ms/f", hi: true });
+  }
+  if (state.avHasAudioBranch && aMs > 0) {
+    const aPrefix =
+      aStats.length > 1
+        ? (en ? `🔊 Audio ${aStats.length}-node DSP ` : `🔊 音频 ${aStats.length} 节点 DSP `)
+        : (en ? "🔊 Audio DSP " : "🔊 音频 DSP ");
+    pills.push({ text: aPrefix + aMs.toFixed(1) + " ms", hi: true });
+  } else if (!state.avHasAudioBranch && ctrl.rawAudio && ctrl.rawAudio.length > 0) {
+    pills.push({ text: en ? "🔊 Audio Passthrough" : "🔊 原音轨直通", hi: false });
+  }
   pills.push({ text: ctrl.width + "×" + ctrl.height + " · " + ctrl.durationSec.toFixed(1) + "s", hi: false });
   pills.push({ text: "Zero Server · Browser WASM", hi: false });
   for (const p of pills) {
@@ -2808,7 +2836,9 @@ function syncAvStageUi() {
   }
   const audioMeta = $("avAudioMeta");
   if (audioMeta) {
-    if (ctrl.audioSourceKind === "sample") audioMeta.textContent = t("avAudioMetaSample");
+    if (ctrl.audioSourceKind === "sample") {
+      audioMeta.textContent = t(state.avHasAudioBranch ? "avAudioMetaSample" : "avAudioMetaSamplePassthrough");
+    }
     else if (ctrl.audioSourceKind === "video") audioMeta.textContent = t("avAudioMetaVideo", { name: ctrl.audioLabel });
     else if (ctrl.audioSourceKind === "dub_file") audioMeta.textContent = t("avAudioMetaDub", { name: ctrl.audioLabel });
     else if (ctrl.audioSourceKind === "mic_dub") audioMeta.textContent = t("avAudioMetaMic", { name: ctrl.audioLabel });
@@ -2864,9 +2894,20 @@ function syncAvStageUi() {
   syncSidebarCtaUi();
 }
 
+function getActiveAvGraphSource(customYamlOverride = null) {
+  if (customYamlOverride) return customYamlOverride;
+  if (state.customYamlActive && state.customYamlText) return state.customYamlText;
+  return state.ppl;
+}
+
+function buildActiveAvVideoYaml(runtimeCtx = {}, customYamlOverride = null) {
+  const src = getActiveAvGraphSource(customYamlOverride);
+  return buildAvVideoSubgraphYaml(src, state.params, runtimeCtx);
+}
+
 async function runAvVideoGraphWasm(videoYaml, srcCanvas, dstCanvas, lang) {
   const out = await runCustomYamlGraph(videoYaml, srcCanvas, null, {
-    slug: "video-av-studio",
+    slug: state.ppl?.slug || null,
     lang,
     reuseResultCanvas: dstCanvas,
     silent: true,
@@ -3019,19 +3060,31 @@ async function toggleAvMicDub() {
   }
 }
 
-async function runCurrentAvStudioPipeline() {
+async function runCurrentAvStudioPipeline(customYamlOverride = null) {
   if (!isBrowserAvPipeline(state.ppl)) return;
   const ctrl = getAvCtrl();
   const token = ++state.runToken;
   state.running = true;
   state.lastRunError = null;
-  state.doneNodeIds = new Set(["video_in", "audio_in"]);
+  if (customYamlOverride) state.yamlError = "";
+  const initialIoIds = (getEffectiveDag(state.ppl)?.nodes || [])
+    .filter((n) => n.kind === "io")
+    .map((n) => n.id);
+  state.doneNodeIds = new Set(initialIoIds);
   syncAvStageUi();
   try {
     const lang = getLang();
+    const graphSource = getActiveAvGraphSource(customYamlOverride);
+    const branches = buildAvBranchYamls(graphSource, state.params, {
+      width: ctrl.width,
+      height: ctrl.height,
+      sampleRate: ctrl.audioSampleRate,
+      audioLevel: 0.35,
+      frameProgress: 0,
+    });
+    state.avHasAudioBranch = branches.hasAudioBranch;
     let audioRes = null;
-    if (ctrl.rawAudio && ctrl.rawAudio.length > 0) {
-      const audioYaml = buildAvAudioSubgraphYaml(state.params);
+    if (branches.hasAudioBranch && branches.audioYaml && ctrl.rawAudio && ctrl.rawAudio.length > 0) {
       audioRes = await runAudioPipeline(
         state.ppl,
         ctrl.rawAudio,
@@ -3039,16 +3092,18 @@ async function runCurrentAvStudioPipeline() {
         state.params,
         () => {},
         {
-          customYaml: audioYaml,
+          customYaml: branches.audioYaml,
           lang,
           silent: true,
         }
       );
       if (token !== state.runToken) return;
       ctrl.setProcessedAudio(audioRes.samples, audioRes);
+    } else {
+      ctrl.setProcessedAudio(null, null);
     }
     const videoRes = await ctrl.renderFrameAt(ctrl.currentTime, {
-      params: state.params,
+      buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx, customYamlOverride),
       runVideoGraph: runAvVideoGraphWasm,
       seekFileVideo: true,
       lang,
@@ -3059,10 +3114,11 @@ async function runCurrentAvStudioPipeline() {
     state.lastTimeline = merged.timeline;
     state.lastOutputMeta = merged.outputMeta;
     state.doneNodeIds = new Set((getEffectiveDag(state.ppl)?.nodes || []).map((n) => n.id));
+    const hasJsNode = merged.timeline.some((entry) => entry.backend === "js");
     state.lastRunMeta = {
-      engineLabel: "LMFlow-AI · Browser A/V WASM",
-      ep: "WASM Dual-Branch",
-      backend: "js",
+      engineLabel: branches.hasAudioBranch ? "LMFlow-AI · Browser A/V WASM" : "LMFlow-AI · Browser Video WASM",
+      ep: branches.hasAudioBranch ? "WASM Dual-Branch" : "WASM Video",
+      backend: hasJsNode ? "js" : "cpu",
       steps: merged.steps,
       cacheHit: false,
     };
@@ -3075,9 +3131,17 @@ async function runCurrentAvStudioPipeline() {
     renderTimingInspector();
     updateRuntimeBadgeUi();
     syncTelemetryPillUi();
+    if (customYamlOverride) {
+      syncYamlPlaygroundUi();
+      showToast(t("toastYamlRunOk", { ms: totalMs.toFixed(1) }));
+    }
   } catch (err) {
     if (token !== state.runToken) return;
     state.lastRunError = err?.message || String(err);
+    if (customYamlOverride) {
+      state.yamlError = state.lastRunError;
+      syncYamlPlaygroundUi();
+    }
     console.error("[studio-av] run failed:", err);
     showToast(t("toastRunErr", { msg: state.lastRunError }));
   } finally {
@@ -3099,20 +3163,22 @@ async function exportCurrentAvVideo() {
   }
   syncAvStageUi();
   try {
-    if (ctrl.rawAudio && !ctrl.processedAudio) {
+    if (state.avHasAudioBranch && ctrl.rawAudio && !ctrl.processedAudio) {
       await runCurrentAvStudioPipeline();
     }
     const res = await ctrl.exportMuxedVideo({
-      params: state.params,
+      buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
       runVideoGraph: runAvVideoGraphWasm,
       lang: getLang(),
       onProgress: (pct) => {
         if (pill) pill.textContent = t("avExportingPill", { pct: Math.round(pct * 100) });
       },
     });
-    const style = state.params?.video_style || "cinema";
-    const preset = state.params?.audio_preset || "podcast";
-    const filename = "lmflow-av-" + style + "-" + preset + "." + res.ext;
+    const slug = state.ppl?.slug || "av";
+    const filename =
+      state.params?.video_style && state.params?.audio_preset
+        ? "lmflow-av-" + state.params.video_style + "-" + state.params.audio_preset + "." + res.ext
+        : "lmflow-" + slug + "." + res.ext;
     triggerBlobDownload(res.blob, filename);
     showToast(
       t(res.hasAudio ? "toastAvExportDone" : "toastAvExportVideoOnly", {
@@ -3749,7 +3815,7 @@ function syncYamlPlaygroundUi() {
   const isVideo = state.ppl?.category === "video";
   const remoteConnected = getRemoteEngineState().status === "connected";
   const canEdit = Boolean(isImage || isAudio || isVideo);
-  const canRunBrowserYaml = Boolean(isImage || isAudio);
+  const canRunBrowserYaml = Boolean(isImage || isAudio || isBrowserAvPipeline(state.ppl));
   const editing = Boolean(state.yamlEditMode && canEdit);
   const toggleBtn = $("toggleYamlEditBtn");
   if (toggleBtn) {
@@ -3942,6 +4008,16 @@ async function runCustomYamlPlayground(yamlOverride = null) {
     state.customYamlDag = buildDagFromYaml(yaml);
     syncYamlPlaygroundUi();
     await runCurrentAudioPipeline(yaml);
+    return;
+  }
+
+  if (isBrowserAvPipeline(state.ppl)) {
+    state.yamlError = "";
+    state.customYamlText = yaml;
+    state.customYamlActive = true;
+    state.customYamlDag = buildDagFromYaml(yaml);
+    syncYamlPlaygroundUi();
+    await runCurrentAvStudioPipeline(yaml);
     return;
   }
 
@@ -4871,8 +4947,11 @@ function wireEvents() {
   $("yamlEditor")?.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      if (state.ppl?.category === "image") runCustomYamlPlayground();
-      else if (getRemoteEngineState().status === "connected") runRemoteYamlCheck();
+      if (state.ppl?.category === "image" || state.ppl?.category === "audio" || isBrowserAvPipeline(state.ppl)) {
+        runCustomYamlPlayground();
+      } else if (getRemoteEngineState().status === "connected") {
+        runRemoteYamlCheck();
+      }
     }
   });
   $("toggleKernelCatalogBtn")?.addEventListener("click", () => {
@@ -4890,6 +4969,8 @@ function wireEvents() {
     }
     refreshInspector();
     if (state.ppl?.category === "image") runCurrentImagePipeline();
+    else if (state.ppl?.category === "audio") runCurrentAudioPipeline();
+    else if (isBrowserAvPipeline(state.ppl)) runCurrentAvStudioPipeline();
   });
   $("shareCustomYamlBtn")?.addEventListener("click", async () => {
     if (!state.ppl) return;
@@ -5341,7 +5422,7 @@ function wireEvents() {
       ctrl.stop();
     } else {
       ctrl.play({
-        getParams: () => state.params,
+        buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
         runVideoGraph: runAvVideoGraphWasm,
         lang: getLang(),
       });
@@ -5354,7 +5435,14 @@ function wireEvents() {
     state.avPlayProgress = 0;
     syncAvStageUi();
     redrawAvWaveform();
-    ctrl.renderFrameAt(0, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+    ctrl
+      .renderFrameAt(0, {
+        buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
+        runVideoGraph: runAvVideoGraphWasm,
+        seekFileVideo: true,
+        lang: getLang(),
+      })
+      .catch(() => {});
   });
   $("avTrackSwitch")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-av-track]");
@@ -5364,7 +5452,14 @@ function wireEvents() {
     syncAvStageUi();
     redrawAvWaveform();
     if (!ctrl.playing) {
-      ctrl.renderFrameAt(ctrl.currentTime, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+      ctrl
+        .renderFrameAt(ctrl.currentTime, {
+          buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
+          runVideoGraph: runAvVideoGraphWasm,
+          seekFileVideo: true,
+          lang: getLang(),
+        })
+        .catch(() => {});
     }
   });
   $("avWaveformCanvas")?.addEventListener("click", (e) => {
@@ -5380,9 +5475,21 @@ function wireEvents() {
     syncAvStageUi();
     redrawAvWaveform();
     if (ctrl.playing) {
-      ctrl.play({ getParams: () => state.params, runVideoGraph: runAvVideoGraphWasm, lang: getLang(), startAt: tSec });
+      ctrl.play({
+        buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
+        runVideoGraph: runAvVideoGraphWasm,
+        lang: getLang(),
+        startAt: tSec,
+      });
     } else {
-      ctrl.renderFrameAt(tSec, { params: state.params, runVideoGraph: runAvVideoGraphWasm, seekFileVideo: true, lang: getLang() }).catch(() => {});
+      ctrl
+        .renderFrameAt(tSec, {
+          buildVideoYaml: (ctx) => buildActiveAvVideoYaml(ctx),
+          runVideoGraph: runAvVideoGraphWasm,
+          seekFileVideo: true,
+          lang: getLang(),
+        })
+        .catch(() => {});
     }
   });
   const avDrop = $("avDropArea");

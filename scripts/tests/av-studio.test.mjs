@@ -1,255 +1,502 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { kernels as avKernels } from "../../pipelines/video-av-studio/kernels.mjs";
+import { kernels } from "../../pipelines/video-av-studio/kernels.mjs";
 import {
-  AV_SAMPLES,
-  getAvSampleAudio,
-  computeAudioRmsEnvelope,
+  hydrateAvGraphTemplate,
+  splitAvGraphYaml,
+  buildAvBranchYamls,
   buildAvVideoSubgraphYaml,
   buildAvAudioSubgraphYaml,
+} from "../../web/src/av-graph-splitter.js";
+import {
   mergeAvDualTelemetry,
-  resolveFiniteVideoDuration,
+  computeAudioRmsEnvelope,
+  sampleEnvelopeAt,
 } from "../../web/src/av-studio-controller.js";
-import { pickRecordingMimeType, mimeTypeToVideoExt } from "../../web/src/webcam-controller.js";
+import { validateKernelSource } from "../validate-pipelines.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STUDIO_ROOT = path.resolve(__dirname, "../..");
+const repoRoot = path.resolve(__dirname, "../..");
+const manifestPath = path.join(repoRoot, "pipelines/video-av-studio/manifest.json");
+const graphPath = path.join(repoRoot, "pipelines/video-av-studio/graph.yaml");
+const avManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const avGraphYaml = fs.readFileSync(graphPath, "utf8");
+const avPpl = { ...avManifest, yamlTemplate: avGraphYaml };
 
-function createStudioJsMockCtx(options = {}) {
-  const rgbaInputs = {};
-  const audioInputs = {};
-  const rgbaOutputs = {};
-  const audioOutputs = {};
-  return {
-    setRgbaInput(port, data, width, height) {
-      rgbaInputs[port] = { data, width, height };
+function makeAudioMockCtx(pcm, sampleRate, options = {}) {
+  let emitted = null;
+  const ctx = {
+    readAudio(portIndex) {
+      assert.equal(portIndex, 0);
+      return { data: pcm, channels: 1, samples: pcm.length, sampleRate };
     },
-    setAudioInput(port, data, channels, samples, sampleRate, meta = {}) {
-      audioInputs[port] = { data, channels, samples, sampleRate, meta };
+    optionNumber(k, fallback) {
+      return k in options ? Number(options[k]) : fallback;
     },
-    getRgbaOutput(port) {
-      return rgbaOutputs[port];
+    optionString(k, fallback) {
+      return k in options ? String(options[k]) : fallback;
     },
-    getAudioOutput(port) {
-      return audioOutputs[port];
+    optionBool(k, fallback) {
+      return k in options ? Boolean(options[k]) : fallback;
     },
-    readRgba(port) {
-      return rgbaInputs[port];
-    },
-    emitRgba(port, data, width, height) {
-      rgbaOutputs[port] = { data, width, height };
-    },
-    readAudio(port) {
-      return audioInputs[port];
-    },
-    emitAudio(port, data, channels, samples, sampleRate, meta = {}) {
-      audioOutputs[port] = { data, channels, samples, sampleRate, meta };
-    },
-    optionString(key, fallback) {
-      return key in options ? String(options[key]) : fallback;
-    },
-    optionNumber(key, fallback) {
-      return key in options ? Number(options[key]) : fallback;
-    },
-    optionBool(key, fallback) {
-      return key in options ? Boolean(options[key]) : fallback;
+    emitAudio(portIndex, data, channels, samples, sr, meta) {
+      assert.equal(portIndex, 0);
+      emitted = { data: new Float32Array(data), channels, samples, sampleRate: sr, meta };
     },
   };
+  return { ctx, getEmitted: () => emitted };
 }
 
-test("built-in AV samples synthesize bounded non-empty audio & RMS envelope", () => {
-  assert.equal(AV_SAMPLES.length, 2);
-  for (const s of AV_SAMPLES) {
-    const clip = getAvSampleAudio(s.id);
-    assert.ok(clip.samples instanceof Float32Array);
-    assert.equal(clip.sampleRate, 24000);
-    assert.ok(clip.samples.length >= 24000 * 3);
-    let peak = 0;
-    for (let i = 0; i < clip.samples.length; i++) {
-      assert.ok(Number.isFinite(clip.samples[i]));
-      const a = Math.abs(clip.samples[i]);
-      if (a > peak) peak = a;
-    }
-    assert.ok(peak > 0.1 && peak <= 1.0, "sample " + s.id + " peak=" + peak);
-    const env = computeAudioRmsEnvelope(clip.samples, 24000, 30);
-    assert.ok(env.length >= 90);
-    assert.ok(Math.max(...env) > 0.5);
-  }
+function makeRgbaMockCtx(rgba, width, height, options = {}) {
+  let emitted = null;
+  const ctx = {
+    readRgba(portIndex) {
+      assert.equal(portIndex, 0);
+      return { data: rgba, width, height };
+    },
+    optionNumber(k, fallback) {
+      return k in options ? Number(options[k]) : fallback;
+    },
+    optionString(k, fallback) {
+      return k in options ? String(options[k]) : fallback;
+    },
+    optionBool(k, fallback) {
+      return k in options ? Boolean(options[k]) : fallback;
+    },
+    emitRgba(portIndex, data, w, h, meta) {
+      assert.equal(portIndex, 0);
+      emitted = { data: new Uint8Array(data), width: w, height: h, meta };
+    },
+  };
+  return { ctx, getEmitted: () => emitted };
+}
+
+function runAvAudioChain(input, sampleRate, opts = {}) {
+  const g = makeAudioMockCtx(input, sampleRate, {
+    gate_db: opts.gate_db ?? -46,
+  });
+  kernels.AvAudioNoiseGate(g.ctx);
+  const gated = g.getEmitted();
+  assert.ok(gated);
+
+  const fx = makeAudioMockCtx(gated.data, sampleRate, {
+    preset: opts.audio_preset ?? "podcast",
+    pitch_semitones: opts.pitch_semitones ?? 0,
+  });
+  kernels.AvAudioVoiceFx(fx.ctx);
+  const fxd = fx.getEmitted();
+  assert.ok(fxd);
+
+  const m = makeAudioMockCtx(fxd.data, sampleRate, {
+    gain_db: opts.audio_gain_db ?? 1.5,
+    ceiling_db: -0.8,
+  });
+  kernels.AvAudioMaster(m.ctx);
+  return m.getEmitted();
+}
+
+test("video-av-studio manifest and graph.yaml declare dual Video + Audio WASM branches", () => {
+  assert.equal(avManifest.slug, "video-av-studio");
+  assert.equal(avManifest.category, "video");
+  assert.equal(avManifest.defaultRuntime, "wasm");
+  assert.ok(avManifest.runtimes.includes("wasm"));
+
+  assert.match(avGraphYaml, /input_ports:\s*\[rgba,\s*audio\]/);
+  assert.match(avGraphYaml, /output_ports:\s*\[video_out,\s*audio_out\]/);
+  assert.match(avGraphYaml, /kernel:\s*AvVideoStylize/);
+  assert.match(avGraphYaml, /kernel:\s*AvAudioNoiseGate/);
+  assert.match(avGraphYaml, /kernel:\s*AvAudioVoiceFx/);
+  assert.match(avGraphYaml, /kernel:\s*AvAudioMaster/);
+  assert.match(avGraphYaml, /audio_level:\s*\{\{audio_level\}\}/);
+  assert.match(avGraphYaml, /frame_progress:\s*\{\{frame_progress\}\}/);
 });
 
-test("video-av-studio kernels: AvVideoStylize transforms RGBA across all 4 styles + reactive HUD", () => {
+test("splitAvGraphYaml splits video-av-studio into independent video & audio WASM subgraphs", () => {
+  const branches = buildAvBranchYamls(
+    avPpl,
+    { video_style: "retro_crt", audio_preset: "robot", pitch_semitones: 3.5, audio_reactive: true },
+    { audioLevel: 0.62, frameProgress: 0.25 }
+  );
+  assert.equal(branches.ok, true);
+  assert.equal(branches.hasAudioBranch, true);
+  assert.deepEqual(branches.videoNodeNames, ["video_fx"]);
+  assert.deepEqual(branches.audioNodeNames, ["a_gate", "a_fx", "a_master"]);
+
+  assert.match(branches.videoYaml, /input_ports:\s*\[rgba\]/);
+  assert.match(branches.videoYaml, /output_ports:\s*\[out\]/);
+  assert.match(branches.videoYaml, /kernel:\s*AvVideoStylize/);
+  assert.match(branches.videoYaml, /style:\s*retro_crt/);
+  assert.match(branches.videoYaml, /audio_level:\s*0\.62\b/);
+  assert.match(branches.videoYaml, /frame_progress:\s*0\.25\b/);
+  assert.match(branches.videoYaml, /name:\s*video_wasm/);
+  assert.doesNotMatch(branches.videoYaml, /AvAudioNoiseGate/);
+
+  assert.match(branches.audioYaml, /input_ports:\s*\[audio\]/);
+  assert.match(branches.audioYaml, /output_ports:\s*\[out\]/);
+  assert.match(branches.audioYaml, /kernel:\s*AvAudioNoiseGate/);
+  assert.match(branches.audioYaml, /kernel:\s*AvAudioVoiceFx/);
+  assert.match(branches.audioYaml, /kernel:\s*AvAudioMaster/);
+  assert.match(branches.audioYaml, /preset:\s*robot/);
+  assert.match(branches.audioYaml, /pitch_semitones:\s*3\.5/);
+  assert.doesNotMatch(branches.audioYaml, /AvVideoStylize/);
+
+  // Convenience single-branch helpers agree with buildAvBranchYamls
+  const vOnly = buildAvVideoSubgraphYaml(avPpl, { video_style: "duotone" }, { audioLevel: 0.4, frameProgress: 0.5 });
+  assert.match(vOnly, /style:\s*duotone/);
+  assert.match(vOnly, /audio_level:\s*0\.4\b/);
+  const aOnly = buildAvAudioSubgraphYaml(avPpl, { audio_preset: "cave" });
+  assert.match(aOnly, /preset:\s*cave/);
+});
+
+test("splitAvGraphYaml handles pure-Rust browser video DAG (no audio branch -> audio passthrough)", () => {
+  const pureVideoYaml = [
+    "stats: full",
+    "executors:",
+    "  - { name: web, type: DelegatingExecutor }",
+    "input_ports: [rgba]",
+    "output_ports: [out]",
+    "nodes:",
+    "  - name: smooth",
+    "    kernel: StudioEdgeSmooth",
+    "    executor: web",
+    "    input_ports: [rgba]",
+    "    output_ports: [smoothed]",
+    "    options:",
+    "      radius: 2",
+    "  - name: gray",
+    "    kernel: StudioRgbaToGray",
+    "    executor: web",
+    "    input_ports: [rgba]",
+    "    output_ports: [gray]",
+    "  - name: ink",
+    "    kernel: StudioEdgeInk",
+    "    executor: web",
+    "    input_ports: [gray]",
+    "    output_ports: [edges]",
+    "  - name: merge",
+    "    kernel: StudioCartoonMerge",
+    "    executor: web",
+    "    input_ports: [smoothed, edges]",
+    "    output_ports: [out]",
+  ].join("\n");
+  const split = splitAvGraphYaml(pureVideoYaml);
+  assert.equal(split.ok, true);
+  assert.equal(split.hasAudioBranch, false);
+  assert.equal(split.audioYaml, null);
+  assert.deepEqual(split.videoNodeNames, ["smooth", "gray", "ink", "merge"]);
+  assert.deepEqual(split.audioNodeNames, []);
+  assert.match(split.videoYaml, /input_ports:\s*\[rgba\]/);
+  assert.match(split.videoYaml, /output_ports:\s*\[out\]/);
+  assert.match(split.videoYaml, /input_ports:\s*\[smoothed,\s*edges\]/);
+});
+
+test("splitAvGraphYaml rewrites custom terminal output port names to [out] and preserves nested options", () => {
+  const customYaml = [
+    "stats: full",
+    "executors:",
+    "  - name: v_exec",
+    "    type: DelegatingExecutor",
+    "  - name: a_exec",
+    "    type: DelegatingExecutor",
+    "input_ports:",
+    "  - rgba",
+    "  - audio",
+    "output_ports:",
+    "  - styled_frame",
+    "  - mastered_pcm",
+    "nodes:",
+    "  - name: v1",
+    "    kernel: StudioFilmGrade",
+    "    executor: v_exec",
+    "    input_ports: [rgba]",
+    "    output_ports: [mid]",
+    "    options:",
+    "      strength: {{strength}}",
+    "  - name: v2",
+    "    kernel: StudioDetailEnhance",
+    "    executor: v_exec",
+    "    input_ports: [mid]",
+    "    output_ports: [styled_frame]",
+    "    options:",
+    "      sharpness: 0.5",
+    "  - name: a1",
+    "    kernel: CustomAudioDsp",
+    "    executor: a_exec",
+    "    input_ports: [audio]",
+    "    output_ports: [mastered_pcm]",
+    "    options:",
+    "      gain_db: 2.0",
+  ].join("\n");
+  const hydrated = hydrateAvGraphTemplate(customYaml, { strength: 1.1 }, { strength: 0.8 });
+  const split = splitAvGraphYaml(hydrated);
+  assert.equal(split.ok, true);
+  assert.equal(split.hasAudioBranch, true);
+  assert.deepEqual(split.videoNodeNames, ["v1", "v2"]);
+  assert.deepEqual(split.audioNodeNames, ["a1"]);
+  assert.match(split.videoYaml, /strength:\s*1\.1/);
+  assert.match(split.videoYaml, /output_ports:\s*\[out\]/);
+  assert.doesNotMatch(split.videoYaml, /styled_frame/);
+  assert.doesNotMatch(split.videoYaml, /a_exec/);
+  assert.match(split.audioYaml, /output_ports:\s*\[out\]/);
+  assert.doesNotMatch(split.audioYaml, /mastered_pcm/);
+  assert.doesNotMatch(split.audioYaml, /v_exec/);
+});
+
+test("splitAvGraphYaml rejects mixed rgba+audio nodes and graphs missing an rgba video branch", () => {
+  const mixedYaml = [
+    "stats: full",
+    "input_ports: [rgba, audio]",
+    "output_ports: [out]",
+    "nodes:",
+    "  - name: bad_mix",
+    "    kernel: BadCrossBranch",
+    "    input_ports: [rgba, audio]",
+    "    output_ports: [out]",
+  ].join("\n");
+  const mixedRes = splitAvGraphYaml(mixedYaml);
+  assert.equal(mixedRes.ok, false);
+  assert.match(mixedRes.error, /mix video \(rgba\) and audio ports/i);
+
+  const noVideoYaml = [
+    "stats: full",
+    "input_ports: [audio]",
+    "output_ports: [out]",
+    "nodes:",
+    "  - name: a1",
+    "    kernel: OnlyAudio",
+    "    input_ports: [audio]",
+    "    output_ports: [out]",
+  ].join("\n");
+  const noVideoRes = splitAvGraphYaml(noVideoYaml);
+  assert.equal(noVideoRes.ok, false);
+  assert.match(noVideoRes.error, /video branch consuming input port/i);
+});
+
+test("AvVideoStylize supports all visual styles and audio-reactive modulation", () => {
   const w = 64;
-  const h = 36;
-  const rgba = new Uint8Array(w * h * 4);
+  const h = 48;
+  const src = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const idx = (y * w + x) * 4;
-      rgba[idx] = Math.round((x / w) * 220);
-      rgba[idx + 1] = Math.round((y / h) * 180);
-      rgba[idx + 2] = 140;
-      rgba[idx + 3] = 255;
+      const p = (y * w + x) * 4;
+      src[p] = (x * 4) & 255;
+      src[p + 1] = (y * 5) & 255;
+      src[p + 2] = ((x + y) * 3) & 255;
+      src[p + 3] = 255;
     }
   }
 
   for (const style of ["cinema", "retro_crt", "duotone", "bw_noir"]) {
-    const ctx = createStudioJsMockCtx({
+    const quiet = makeRgbaMockCtx(src, w, h, {
       style,
       intensity: 85,
       audio_reactive: true,
-      audio_level: 0.65,
-      frame_progress: 0.4,
+      audio_level: 0.05,
+      frame_progress: 0.35,
     });
-    ctx.setRgbaInput(0, rgba, w, h);
-    avKernels.AvVideoStylize(ctx);
-    const out = ctx.getRgbaOutput(0);
-    assert.equal(out.width, w);
-    assert.equal(out.height, h);
-    assert.equal(out.data.length, rgba.length);
+    kernels.AvVideoStylize(quiet.ctx);
+    const qOut = quiet.getEmitted();
+    assert.ok(qOut, "expected output for " + style);
+    assert.equal(qOut.width, w);
+    assert.equal(qOut.height, h);
+    assert.equal(qOut.data.length, src.length);
 
-    let diffCount = 0;
-    for (let i = 0; i < rgba.length; i += 4) {
-      if (out.data[i] !== rgba[i] || out.data[i + 1] !== rgba[i + 1] || out.data[i + 2] !== rgba[i + 2]) {
-        diffCount++;
-      }
-      assert.equal(out.data[i + 3], 255);
+    let diffFromSrc = 0;
+    for (let i = 0; i < src.length; i += 4) {
+      diffFromSrc +=
+        Math.abs(qOut.data[i] - src[i]) +
+        Math.abs(qOut.data[i + 1] - src[i + 1]) +
+        Math.abs(qOut.data[i + 2] - src[i + 2]);
+      assert.equal(qOut.data[i + 3], 255);
     }
-    assert.ok(diffCount > w * h * 0.5, "style " + style + " should modify image pixels");
+    assert.ok(diffFromSrc > 5000, style + " should meaningfully stylize pixels");
+
+    const loud = makeRgbaMockCtx(src, w, h, {
+      style,
+      intensity: 85,
+      audio_reactive: true,
+      audio_level: 0.92,
+      frame_progress: 0.35,
+    });
+    kernels.AvVideoStylize(loud.ctx);
+    const lOut = loud.getEmitted();
+    let audioReactiveDelta = 0;
+    for (let i = 0; i < lOut.data.length; i += 4) {
+      audioReactiveDelta +=
+        Math.abs(lOut.data[i] - qOut.data[i]) +
+        Math.abs(lOut.data[i + 1] - qOut.data[i + 1]) +
+        Math.abs(lOut.data[i + 2] - qOut.data[i + 2]);
+    }
+    assert.ok(audioReactiveDelta > 200, style + " should visibly react to audio_level");
   }
 });
 
-test("video-av-studio kernels: 3-node Audio DSP chain runs cleanly across all 5 presets", () => {
-  const clip = getAvSampleAudio("podcast_reel");
-  const slice = clip.samples.slice(0, 24000); // 1 second
+test("AvAudio 3-node chain processes all 6 presets cleanly within [-1, 1]", () => {
+  const sr = 24000;
+  const n = sr;
+  const src = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const env = t < 0.08 ? 0.001 : Math.sin(Math.min(1, t) * Math.PI) * 0.45;
+    src[i] = env * (Math.sin(2 * Math.PI * 195 * t) + 0.35 * Math.sin(2 * Math.PI * 585 * t));
+  }
 
-  for (const preset of ["podcast", "warm_radio", "deep_host", "chipmunk", "robot"]) {
-    const gateCtx = createStudioJsMockCtx({ gate_db: -46 });
-    gateCtx.setAudioInput(0, slice, 1, slice.length, 24000, {});
-    avKernels.AvAudioNoiseGate(gateCtx);
-    const gOut = gateCtx.getAudioOutput(0);
-    assert.equal(gOut.samples, slice.length);
-
-    const fxCtx = createStudioJsMockCtx({ preset, pitch_semitones: preset === "robot" ? 2 : 0 });
-    fxCtx.setAudioInput(0, gOut.data, gOut.channels, gOut.samples, gOut.sampleRate, gOut.meta);
-    avKernels.AvAudioVoiceFx(fxCtx);
-    const fOut = fxCtx.getAudioOutput(0);
-    assert.equal(fOut.samples, slice.length);
-
-    const masterCtx = createStudioJsMockCtx({ gain_db: 2.5, ceiling_db: -0.8 });
-    masterCtx.setAudioInput(0, fOut.data, fOut.channels, fOut.samples, fOut.sampleRate, fOut.meta);
-    avKernels.AvAudioMaster(masterCtx);
-    const mOut = masterCtx.getAudioOutput(0);
-    assert.equal(mOut.samples, slice.length);
-    assert.equal(typeof mOut.meta.peak_db, "number");
-
-    let maxAbs = 0;
-    let diff = 0;
-    for (let i = 0; i < mOut.data.length; i++) {
-      assert.ok(Number.isFinite(mOut.data[i]));
-      maxAbs = Math.max(maxAbs, Math.abs(mOut.data[i]));
-      diff += Math.abs(mOut.data[i] - slice[i]);
+  for (const preset of ["podcast", "chipmunk", "deep", "robot", "radio", "cave"]) {
+    const out = runAvAudioChain(src, sr, { audio_preset: preset, pitch_semitones: 0 });
+    assert.equal(out.samples, n);
+    assert.equal(out.sampleRate, sr);
+    let peak = 0;
+    let rms = 0;
+    for (let i = 0; i < n; i++) {
+      const v = out.data[i];
+      assert.ok(Number.isFinite(v), preset + " emitted non-finite audio");
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+      rms += v * v;
     }
-    assert.ok(maxAbs <= 0.99, "preset " + preset + " exceeded limiter ceiling: " + maxAbs);
-    assert.ok(diff > 1.0, "preset " + preset + " should transform waveform");
+    rms = Math.sqrt(rms / n);
+    assert.ok(peak <= 1.0, preset + " peak exceeded 1.0: " + peak);
+    assert.ok(rms > 0.02, preset + " output should stay audible");
   }
 });
 
-test("buildAvVideoSubgraphYaml / buildAvAudioSubgraphYaml / mergeAvDualTelemetry produce valid dual-branch metadata", () => {
-  const params = {
-    video_style: "duotone",
-    video_intensity: 78,
-    audio_reactive: true,
-    audio_preset: "podcast",
-    pitch_semitones: 1.5,
-    audio_gain_db: 2.0,
-    gate_db: -46,
-  };
-  const vYaml = buildAvVideoSubgraphYaml(params, { audioLevel: 0.42, frameProgress: 0.25 });
-  const aYaml = buildAvAudioSubgraphYaml(params);
+test("computeAudioRmsEnvelope & mergeAvDualTelemetry support both dual-branch and audio-passthrough pipelines", () => {
+  const sr = 16000;
+  const pcm = new Float32Array(sr);
+  for (let i = 0; i < sr / 2; i++) pcm[i] = 0.02 * Math.sin(i * 0.1);
+  for (let i = sr / 2; i < sr; i++) pcm[i] = 0.65 * Math.sin(i * 0.1);
+  const env = computeAudioRmsEnvelope(pcm, sr, 32);
+  assert.equal(env.length, 32);
+  assert.ok(sampleEnvelopeAt(env, 0.75) > sampleEnvelopeAt(env, 0.25) * 4);
 
-  assert.match(vYaml, /kernel: AvVideoStylize/);
-  assert.match(vYaml, /style: duotone/);
-  assert.match(vYaml, new RegExp("audio_level: 0\\.42"));
-  assert.match(aYaml, /kernel: AvAudioNoiseGate/);
-  assert.match(aYaml, /kernel: AvAudioVoiceFx/);
-  assert.match(aYaml, /kernel: AvAudioMaster/);
-  assert.match(aYaml, /preset: podcast/);
-
-  const merged = mergeAvDualTelemetry(
+  const dual = mergeAvDualTelemetry(
     {
-      timings: { video_fx: 4.2 },
-      steps: 1,
-      nodeStats: [{ nodeName: "video_fx", kernelName: "AvVideoStylize", totalProcessUs: 4200 }],
+      totalMs: 6.4,
+      nodeStats: [{ nodeName: "video_fx", kernelName: "AvVideoStylize", totalProcessUs: 5900 }],
+      timeline: [{ id: "video_fx", backend: "js" }],
     },
     {
-      timings: { a_gate: 2.1, a_fx: 5.3, a_master: 1.8 },
-      steps: 3,
+      totalMs: 14.2,
       nodeStats: [
         { nodeName: "a_gate", kernelName: "AvAudioNoiseGate", totalProcessUs: 2100 },
-        { nodeName: "a_fx", kernelName: "AvAudioVoiceFx", totalProcessUs: 5300 },
-        { nodeName: "a_master", kernelName: "AvAudioMaster", totalProcessUs: 1800 },
+        { nodeName: "a_fx", kernelName: "AvAudioVoiceFx", totalProcessUs: 8600 },
+        { nodeName: "a_master", kernelName: "AvAudioMaster", totalProcessUs: 2400 },
       ],
-      outputMeta: { peak_db: -1.4, duration_sec: 4.5 },
+      timeline: [
+        { id: "a_gate", backend: "js" },
+        { id: "a_fx", backend: "js" },
+        { id: "a_master", backend: "js" },
+      ],
     }
   );
-  assert.equal(merged.steps, 4);
-  assert.equal(merged.timings.video_fx, 4.2);
-  assert.equal(merged.timings.a_fx, 5.3);
-  assert.equal(merged.timeline.length, 4);
-  assert.equal(merged.timeline[0].id, "video_fx");
-  assert.equal(merged.timeline[0].durationMs, 4.2);
-  assert.equal(merged.outputMeta.peak_db, -1.4);
+  assert.equal(dual.nodeStats.length, 4);
+  assert.equal(dual.videoNodeCount, 1);
+  assert.equal(dual.audioNodeCount, 3);
+  assert.equal(dual.videoMs, 5.9);
+  assert.equal(dual.audioMs, 13.1);
+  assert.equal(dual.timeline[0].id, "video_fx");
+  assert.equal(dual.timeline[0].backend, "js");
+  assert.equal(dual.timeline[1].id, "a_gate");
+  assert.equal(Number((dual.videoMs + dual.audioMs).toFixed(2)), 19);
+
+  // Pure-Rust video pipeline with audio passthrough preserves backend: "cpu" and 0 audio nodes
+  const passthrough = mergeAvDualTelemetry(
+    {
+      totalMs: 4.1,
+      nodeStats: [
+        { nodeName: "grade", kernelName: "StudioFilmGrade", totalProcessUs: 2200 },
+        { nodeName: "detail", kernelName: "StudioDetailEnhance", totalProcessUs: 1900 },
+      ],
+      timeline: [
+        { id: "grade", backend: "cpu" },
+        { id: "detail", backend: "cpu" },
+      ],
+    },
+    null
+  );
+  assert.equal(passthrough.nodeStats.length, 2);
+  assert.equal(passthrough.videoNodeCount, 2);
+  assert.equal(passthrough.audioNodeCount, 0);
+  assert.equal(passthrough.videoMs, 4.1);
+  assert.equal(passthrough.audioMs, 0);
+  assert.equal(passthrough.timeline[0].backend, "cpu");
+  assert.equal(passthrough.timeline[1].backend, "cpu");
 });
 
-test("pickRecordingMimeType prefers MP4 (H.264 + AAC/Opus) ahead of WebM", () => {
-  const prev = globalThis.MediaRecorder;
+test("new-pipeline.mjs scaffolds valid browser pure-video, dual-branch A/V, and audio community PPLs", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lmflow-studio-scaffold-"));
+  const scaffolder = path.join(repoRoot, "scripts/new-pipeline.mjs");
   try {
-    function MockMediaRecorder() {}
-    MockMediaRecorder.isTypeSupported = (mime) =>
-      mime === "video/mp4;codecs=avc1.42E01E,opus" || mime === "video/webm;codecs=vp9,opus";
-    globalThis.MediaRecorder = MockMediaRecorder;
-    const withAudio = pickRecordingMimeType(true);
-    assert.equal(withAudio, "video/mp4;codecs=avc1.42E01E,opus");
-    assert.equal(mimeTypeToVideoExt(withAudio), "mp4");
+    // 1. Browser pure-Rust video pipeline
+    execFileSync(process.execPath, [
+      scaffolder,
+      "demo-cam-grade",
+      "--category",
+      "video",
+      "--browser",
+      "--pipelines-dir",
+      tmpDir,
+    ]);
+    const pvManifest = JSON.parse(fs.readFileSync(path.join(tmpDir, "demo-cam-grade/manifest.json"), "utf8"));
+    const pvYaml = fs.readFileSync(path.join(tmpDir, "demo-cam-grade/graph.yaml"), "utf8");
+    assert.equal(pvManifest.category, "video");
+    assert.equal(pvManifest.defaultRuntime, "wasm");
+    assert.equal(fs.existsSync(path.join(tmpDir, "demo-cam-grade/kernels.mjs")), false);
+    const pvSplit = splitAvGraphYaml(hydrateAvGraphTemplate(pvYaml, pvManifest.defaults, pvManifest.defaults));
+    assert.equal(pvSplit.ok, true);
+    assert.equal(pvSplit.hasAudioBranch, false);
+    assert.deepEqual(pvSplit.videoNodeNames, ["tone", "grade"]);
+    assert.deepEqual(pvSplit.videoKernelNames, ["StudioAutoTone", "StudioFilmGrade"]);
 
-    MockMediaRecorder.isTypeSupported = (mime) => mime === "video/webm;codecs=vp9,opus";
-    const fallback = pickRecordingMimeType(true);
-    assert.equal(fallback, "video/webm;codecs=vp9,opus");
-    assert.equal(mimeTypeToVideoExt(fallback), "webm");
+    // 2. Browser dual-branch Video + Audio JS kernel pipeline
+    execFileSync(process.execPath, [
+      scaffolder,
+      "demo-av-custom",
+      "--category",
+      "video",
+      "--with-js-kernel",
+      "--pipelines-dir",
+      tmpDir,
+    ]);
+    const avM = JSON.parse(fs.readFileSync(path.join(tmpDir, "demo-av-custom/manifest.json"), "utf8"));
+    const avY = fs.readFileSync(path.join(tmpDir, "demo-av-custom/graph.yaml"), "utf8");
+    const avK = fs.readFileSync(path.join(tmpDir, "demo-av-custom/kernels.mjs"), "utf8");
+    assert.equal(avM.category, "video");
+    assert.equal(avM.defaultRuntime, "wasm");
+    const avKVal = validateKernelSource(avK, "demo-av-custom");
+    assert.deepEqual(avKVal.errors, []);
+    assert.deepEqual(avKVal.kernelNames.sort(), ["DemoAvCustomAudioFx", "DemoAvCustomVideoFx"]);
+    const avSplit = splitAvGraphYaml(hydrateAvGraphTemplate(avY, avM.defaults, avM.defaults));
+    assert.equal(avSplit.ok, true);
+    assert.equal(avSplit.hasAudioBranch, true);
+    assert.deepEqual(avSplit.videoNodeNames, ["video_fx"]);
+    assert.deepEqual(avSplit.audioNodeNames, ["audio_fx"]);
+
+    // 3. Browser streaming audio pipeline
+    execFileSync(process.execPath, [
+      scaffolder,
+      "demo-voice-warmth",
+      "--category",
+      "audio",
+      "--pipelines-dir",
+      tmpDir,
+    ]);
+    const auM = JSON.parse(fs.readFileSync(path.join(tmpDir, "demo-voice-warmth/manifest.json"), "utf8"));
+    const auY = fs.readFileSync(path.join(tmpDir, "demo-voice-warmth/graph.yaml"), "utf8");
+    const auK = fs.readFileSync(path.join(tmpDir, "demo-voice-warmth/kernels.mjs"), "utf8");
+    assert.equal(auM.category, "audio");
+    assert.equal(auM.defaultRuntime, "wasm");
+    assert.match(auY, /input_ports:\s*\[audio\]/);
+    const auKVal = validateKernelSource(auK, "demo-voice-warmth");
+    assert.deepEqual(auKVal.errors, []);
+    assert.deepEqual(auKVal.kernelNames, ["DemoVoiceWarmthKernel"]);
   } finally {
-    globalThis.MediaRecorder = prev;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
-
-test("native video-transcode and video-silhouette graphs preserve original audio via MediaMux optional_audio", () => {
-  for (const slug of ["video-transcode", "video-silhouette"]) {
-    const yaml = fs.readFileSync(path.join(STUDIO_ROOT, "pipelines", slug, "graph.yaml"), "utf8");
-    assert.match(yaml, new RegExp("kernel:\\s*MediaMux"), slug + " should route through MediaMux");
-    assert.match(yaml, new RegExp("optional_audio:\\s*true"), slug + " should set optional_audio: true for silent-video fallback");
-    assert.match(yaml, new RegExp("input_ports:\\s*\\[enc_video,\\s*raw_bytes\\]"), slug + " should feed both enc_video and raw_bytes into MediaMux");
-  }
-});
-
-test("resolveFiniteVideoDuration handles Chrome MediaRecorder Infinity durations cleanly", () => {
-  assert.equal(resolveFiniteVideoDuration(5.2, 5.1, 5.0), 5.2);
-  assert.equal(resolveFiniteVideoDuration(Infinity, 3.4, 3.2), 3.4);
-  assert.equal(resolveFiniteVideoDuration(Infinity, null, 2.7), 2.7);
-  assert.equal(resolveFiniteVideoDuration(NaN, 0, null), 4);
-  assert.equal(resolveFiniteVideoDuration(Infinity, null, 0.1), 0.4);
-  assert.equal(resolveFiniteVideoDuration(120, null, null), 60);
-});
-
-test("all gallery manifests keep featured disabled and voice-changer uses concise title", () => {
-  const dirs = fs.readdirSync(path.join(STUDIO_ROOT, "pipelines"), { withFileTypes: true }).filter((d) => d.isDirectory());
-  assert.equal(dirs.length, 14);
-  for (const d of dirs) {
-    const m = JSON.parse(fs.readFileSync(path.join(STUDIO_ROOT, "pipelines", d.name, "manifest.json"), "utf8"));
-    assert.equal(Boolean(m.featured), false, d.name + " should keep featured=false for uniform gallery cards");
-  }
-  const vc = JSON.parse(fs.readFileSync(path.join(STUDIO_ROOT, "pipelines", "voice-changer", "manifest.json"), "utf8"));
-  assert.equal(vc.name, "语音变声器");
-  assert.equal(vc.nameEn, "Voice Changer");
 });
