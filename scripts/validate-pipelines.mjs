@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAst } from "rollup/parseAst";
+import { hydrateAvGraphTemplate, splitAvGraphYaml } from "../web/src/av-graph-splitter.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -59,6 +60,8 @@ const SYSTEM_YAML_PLACEHOLDERS = new Set([
   "target_height",
   "auto_normalize",
   "sample_rate",
+  "audio_level",
+  "frame_progress",
   "input",
   "output",
 ]);
@@ -897,6 +900,13 @@ export function validatePipelinesDir(pipelinesDir = defaultPipelinesDir) {
               slugDir +
               "/kernels.mjs)."
           );
+        }
+      }
+      if (manifest.category === "video") {
+        const hydrated = hydrateAvGraphTemplate(yamlText, manifest.defaults || {}, manifest.defaults || {});
+        const split = splitAvGraphYaml(hydrated);
+        if (!split.ok) {
+          fail(slugDir, "Browser video graph.yaml cannot be split for #avStage: " + split.error);
         }
       }
     }

@@ -31,9 +31,23 @@ npm run new:ppl -- cyberpunk-ink --author "Your Name" --github your-handle
 # Option B: Hybrid image pipeline with your own lazy-loaded JS kernel (kernels.mjs)
 npm run new:ppl -- my-effect --with-js-kernel --author "Your Name" --github your-handle
 
-# Option C: Native video pipeline (runs via local `lmflow studio` CLI)
+# Option C: Browser video pipeline (pure Rust WASM, audio passthrough, camera capture + MP4 export)
+npm run new:ppl -- video-retro --category video --browser --author "Your Name" --github your-handle
+
+# Option D: Browser dual-branch Video + Audio pipeline (custom JS video + audio kernels + MP4 export)
+npm run new:ppl -- video-dub-fx --category video --with-js-kernel --author "Your Name" --github your-handle
+
+# Option E: Streaming browser audio pipeline (mic recording + real-time AudioWorklet + WAV export)
+npm run new:ppl -- audio-warmth --category audio --author "Your Name" --github your-handle
+
+# Option F: Native video pipeline (runs via local `lmflow studio` CLI)
 npm run new:ppl -- video-lut --category video --author "Your Name" --github your-handle
 ```
+
+> **Browser Video & Audio Stages (Zero Frontend Code Needed)**:
+> - Any `category: "video"` pipeline with `defaultRuntime: "wasm"` automatically reuses the browser A/V workbench (camera+mic clip capture, local video/audio upload, mic dubbing, synced playback, YAML Playground, and MP4/WebM export).
+> - Declare `input_ports: [rgba]` for video-only WASM processing (original audio passes through automatically), or `input_ports: [rgba, audio]` + `output_ports: [video_out, audio_out]` for dual-branch Video + Audio WASM execution. Video nodes may bind `{{audio_level}}` (live RMS energy in `[0, 1]`) and `{{frame_progress}}` (timeline position in `[0, 1]`).
+> - Any `category: "audio"` pipeline with `defaultRuntime: "wasm"` automatically reuses the browser Audio workbench (mic recording, real-time AudioWorklet streaming, waveform A/B, and WAV export).
 
 This creates:
 - `pipelines/<slug>/manifest.json` — Bilingual title/description, author attribution, UI controls, defaults, and DAG layout
@@ -115,6 +129,15 @@ Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
 
    # 或者自带按需懒加载的自定义 JS 算子（生成 pipelines/<slug>/kernels.mjs）
    npm run new:ppl -- my-effect --with-js-kernel --author "你的名字" --github your-github-id
+
+   # 浏览器纯 WASM 视频滤镜（复用内置 Rust 算子，自动支持摄像头拍一段、原音轨直通与 MP4 导出）
+   npm run new:ppl -- my-cam-fx --category video --browser --author "你的名字" --github your-github-id
+
+   # 浏览器音视频双分支管线（自定义视频+音频 JS 算子，支持 {{audio_level}} 音画联动与有声 MP4 导出）
+   npm run new:ppl -- my-av-fx --category video --with-js-kernel --author "你的名字" --github your-github-id
+
+   # 浏览器实时音频管线（支持麦克风录音、AudioWorklet 实时麦流与 WAV 导出）
+   npm run new:ppl -- my-audio-fx --category audio --author "你的名字" --github your-github-id
    ```
 2. **编写 `graph.yaml` 与可选的 `kernels.mjs`**：
    - 支持直接复用 25 个内置 Rust WASM 算子，或在同一张图里与你的自定义 JS 算子原生混跑（参考 `pipelines/risograph-duotone/`）。
