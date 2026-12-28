@@ -54,7 +54,7 @@ jobs:
         run: npm ci
 
       - name: Validate pipeline manifests, YAML bindings & static JS kernel ASTs
-        run: npm run validate:ppls && npm run test:validate
+        run: npm run validate:ppls && npm run test:validate && npm run test:models
 
       - name: Run Rust LMFlow graph unit tests
         run: cargo test

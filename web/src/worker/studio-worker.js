@@ -23,6 +23,7 @@ import wasmUrl from "../wasm-pkg/lmflow_studio_wasm_bg.wasm?url";
 import { PIPELINE_KERNEL_LOADERS } from "virtual:studio-kernel-loaders";
 import { AI_MODELS, computeModelInputDims } from "../models.js";
 import { WebGpuStudioEngine, analyzeImageTelemetry } from "./webgpu-kernels.js";
+import { unpackPreparedModelInput } from "../model-input.js";
 
 const MODEL_CACHE_NAME = "lmflow-studio-models-v1";
 const MAX_CACHE_ENTRIES = 1;
@@ -1305,7 +1306,7 @@ self.onmessage = async (event) => {
           modelSpec, dims, rgba, msg.width, msg.height, sessEntry,
           msg.liveMode ? null : msg.imageKey || null
         );
-        const { ms: preMs, inputTensorData, shape: inputShape, gpuInput: inputGpu, backend: preBackend } = prepared;
+        const { preMs, inputTensorData, inputShape, inputGpu, preBackend } = unpackPreparedModelInput(prepared);
 
         if (!msg.liveMode) {
           self.postMessage({
@@ -1585,7 +1586,7 @@ self.onmessage = async (event) => {
           modelSpec, dims, rgba, msg.width, msg.height, sessEntry,
           msg.liveMode ? null : msg.imageKey || null
         );
-        const { ms: preMs, inputTensorData, shape: inputShape, gpuInput: inputGpu, backend: preBackend } = prepared;
+        const { preMs, inputTensorData, inputShape, inputGpu, preBackend } = unpackPreparedModelInput(prepared);
 
         if (!msg.liveMode) {
           self.postMessage({
