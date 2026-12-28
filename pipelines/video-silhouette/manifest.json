@@ -9,6 +9,8 @@
   "heroDesc": "将发丝级剪影算子图扩展至完整视频流：视频支路经由 VideoDecode → AI 抠像 → 导向滤波 → 剪影合成 → VideoEncode，同时旁路保留原视频音轨并在 MediaMux 中合流输出完整有声 MP4。",
   "heroDescEn": "Scales hair-level silhouette compositing to full video streams: decodes frames through GPU matting, Guided Filter refinement, and silhouette encoding while passing the original audio stream straight into MediaMux for a complete MP4 with sound.",
   "badge": "Video AI · A/V MP4",
+  "nodeCountLabel": "6 节点 · AI 发丝视频",
+  "nodeCountLabelEn": "6 Nodes · AI Video",
   "runtimeLabel": "本机 / 远程引擎",
   "runtimeLabelEn": "Native Engine",
   "runtimeTone": "amber",
