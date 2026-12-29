@@ -79,8 +79,8 @@ dependencies = [
 
 [[package]]
 name = "lmflow"
-version = "0.10.0"
-source = "git+https://github.com/lmflow-ai/lmflow.git?rev=4e6522b2cd4a216949a69ca52e2a0b028cc77054#4e6522b2cd4a216949a69ca52e2a0b028cc77054"
+version = "0.11.0"
+source = "git+https://github.com/lmflow-ai/lmflow.git?rev=88cade259580152822019e8455dd60aa42233bf1#88cade259580152822019e8455dd60aa42233bf1"
 dependencies = [
  "serde",
  "serde_json",

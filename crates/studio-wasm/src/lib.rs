@@ -1657,4 +1657,104 @@ nodes:
             assert!((a - b).abs() < 1e-6, "streaming seam mismatch: {a} vs {b}");
         }
     }
+
+    #[test]
+    fn adr046_input_queues_overflow_and_fixed_size_rejection() {
+        let rgba = vec![128u8; 4 * 4 * 4];
+
+        // 1) Legacy input_policy: fixed_size must fail with an actionable migration error.
+        let legacy_yaml = r#"
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [rgba]
+output_ports: [out]
+nodes:
+  - name: tone
+    kernel: StudioAutoTone
+    executor: web
+    input_ports: [rgba]
+    output_ports: [out]
+    input_policy: { type: fixed_size, capacity: 2 }
+"#;
+        let err = run_rgba_graph_inner(legacy_yaml, &rgba, 4, 4)
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("input_queues"),
+            "expected actionable input_queues migration error, got: {err}"
+        );
+
+        // 2) Direct graph-input bounded overflow: block must fail preflight (ADR-046 Option B).
+        let blocked_ingress_yaml = r#"
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [rgba]
+output_ports: [out]
+nodes:
+  - name: tone
+    kernel: StudioAutoTone
+    executor: web
+    input_ports: [rgba]
+    output_ports: [out]
+    input_queues: { packets: 2, overflow: block }
+"#;
+        let err = run_rgba_graph_inner(blocked_ingress_yaml, &rgba, 4, 4)
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("graph-input"),
+            "expected direct graph-input bounded block rejection, got: {err}"
+        );
+
+        // 3) latest with packets != 1 must fail preflight.
+        let invalid_latest_yaml = r#"
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [rgba]
+output_ports: [out]
+nodes:
+  - name: tone
+    kernel: StudioAutoTone
+    executor: web
+    input_ports: [rgba]
+    output_ports: [out]
+    input_queues: { packets: 2, overflow: latest }
+"#;
+        let err = run_rgba_graph_inner(invalid_latest_yaml, &rgba, 4, 4)
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("latest"),
+            "expected latest capacity rejection, got: {err}"
+        );
+
+        // 4) Valid ADR-046 lossy policies (drop_oldest & latest with packets: 1) run end-to-end.
+        for (queue_cfg, expected_label) in [
+            ("{ packets: 2, overflow: drop_oldest }", "drop_oldest"),
+            ("{ packets: 1, overflow: latest }", "latest"),
+        ] {
+            let valid_yaml = format!(
+                r#"
+executors:
+  - {{ name: web, type: DelegatingExecutor }}
+input_ports: [rgba]
+output_ports: [out]
+nodes:
+  - name: tone
+    kernel: StudioAutoTone
+    executor: web
+    input_ports: [rgba]
+    output_ports: [out]
+    input_queues: {queue_cfg}
+"#
+            );
+            let (out, w, h, tele) = run_rgba_graph_inner(&valid_yaml, &rgba, 4, 4).unwrap();
+            assert_eq!((w, h, out.len()), (4, 4, rgba.len()));
+            assert!(
+                tele.diag_dot.contains(expected_label),
+                "expected {expected_label} in diagnostic DOT: {}",
+                tele.diag_dot
+            );
+        }
+    }
 }
