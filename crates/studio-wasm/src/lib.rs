@@ -1757,4 +1757,177 @@ nodes:
             );
         }
     }
+
+    #[test]
+    fn adr046_runtime_overflow_drops_and_preserves_expected_frames() {
+        register_all_kernels();
+
+        // 1) Exercise real runtime queue saturation & drop behavior for all three lossy
+        // policies on DelegatingExecutor. Sending frame 0 claims it immediately into the
+        // delegating task queue (ADR #30 pop-at-claim); frames 1..=4 then fill and overflow
+        // the input queue before any step runs.
+        struct Case {
+            overflow_yaml: &'static str,
+            packets: usize,
+            expected_policy: lmflow::OverflowPolicy,
+            expected_queued: usize,
+            expected_drops: (u64, u64, u64), // (oldest, newest, latest)
+            expected_timestamps: &'static [i64],
+        }
+        let cases = [
+            Case {
+                overflow_yaml: "drop_oldest",
+                packets: 2,
+                expected_policy: lmflow::OverflowPolicy::DropOldest,
+                expected_queued: 2,
+                expected_drops: (2, 0, 0),
+                expected_timestamps: &[0, 3, 4],
+            },
+            Case {
+                overflow_yaml: "drop_newest",
+                packets: 2,
+                expected_policy: lmflow::OverflowPolicy::DropNewest,
+                expected_queued: 2,
+                expected_drops: (0, 2, 0),
+                expected_timestamps: &[0, 1, 2],
+            },
+            Case {
+                overflow_yaml: "latest",
+                packets: 1,
+                expected_policy: lmflow::OverflowPolicy::Latest,
+                expected_queued: 1,
+                expected_drops: (0, 0, 3),
+                expected_timestamps: &[0, 4],
+            },
+        ];
+
+        for case in cases {
+            let yaml = format!(
+                r#"
+executors:
+  - {{ name: web, type: DelegatingExecutor }}
+input_ports: [rgba]
+output_ports: [out]
+nodes:
+  - name: tone
+    kernel: StudioAutoTone
+    executor: web
+    input_ports: [rgba]
+    output_ports: [out]
+    input_queues: {{ packets: {}, overflow: {} }}
+"#,
+                case.packets, case.overflow_yaml
+            );
+            let cfg = prepare_wasm_config(&yaml).unwrap();
+            let graph = Graph::from_config(cfg).unwrap();
+            let out = graph.add_poller("out").unwrap();
+            graph.start().unwrap();
+
+            for ts in 0..5i64 {
+                let v = ((ts + 1) * 40) as u8;
+                let rgba = [v, v, v, 255].repeat(4 * 4);
+                let pkt = make_rgba(4, 4, &rgba).unwrap().at(Timestamp(ts));
+                graph.input("rgba").unwrap().send(pkt).unwrap();
+            }
+
+            let pre = graph.input_queue_stats(0, 0).unwrap();
+            assert_eq!(pre.overflow, case.expected_policy);
+            assert_eq!(pre.packet_capacity, Some(case.packets));
+            assert_eq!(pre.queued_packets, case.expected_queued);
+            assert_eq!(
+                (pre.dropped_oldest, pre.dropped_newest, pre.dropped_latest),
+                case.expected_drops,
+                "unexpected per-cause drops for {}",
+                case.overflow_yaml
+            );
+            let total_dropped =
+                case.expected_drops.0 + case.expected_drops.1 + case.expected_drops.2;
+            assert_eq!(pre.dropped_packets, total_dropped);
+            assert_eq!(graph.dropped_count("rgba"), Some(total_dropped));
+
+            graph.close_all_inputs();
+            pump_to_completion(&graph);
+            assert!(graph.last_error().is_none(), "err={:?}", graph.last_error());
+
+            let mut delivered_ts = Vec::new();
+            while let Some(pkt) = out.try_next() {
+                let (w, h, bytes) = read_rgba(&pkt).unwrap();
+                assert_eq!((w, h, bytes.len()), (4, 4, 4 * 4 * 4));
+                delivered_ts.push(pkt.timestamp().0);
+            }
+            assert_eq!(
+                delivered_ts, case.expected_timestamps,
+                "unexpected surviving frames for {}",
+                case.overflow_yaml
+            );
+        }
+
+        // 2) Internal bounded overflow: block cooperatively backpressures StudioDownsample
+        // while StudioRouteJoin waits for synchronized gate packets, then resumes and delivers
+        // all 5 frames losslessly.
+        let block_yaml = r#"
+executors:
+  - { name: web, type: DelegatingExecutor }
+input_ports: [rgba, gate]
+output_ports: [out]
+nodes:
+  - name: down
+    kernel: StudioDownsample
+    executor: web
+    input_ports: [rgba]
+    output_ports: [small]
+    options: { block_size: 2 }
+  - name: join
+    kernel: StudioRouteJoin
+    executor: web
+    input_ports: [small, gate]
+    output_ports: [out]
+    input_queues:
+      ports:
+        small: { packets: 1, overflow: block }
+"#;
+        let cfg = prepare_wasm_config(block_yaml).unwrap();
+        let graph = Graph::from_config(cfg).unwrap();
+        let out = graph.add_poller("out").unwrap();
+        graph.start().unwrap();
+
+        let rgba = vec![128u8; 4 * 4 * 4];
+        for ts in 0..5i64 {
+            let pkt = make_rgba(4, 4, &rgba).unwrap().at(Timestamp(ts));
+            graph.input("rgba").unwrap().send(pkt).unwrap();
+        }
+        // Pump before gate packets arrive: down fills join.small (cap 1) then cooperatively blocks.
+        pump_to_completion(&graph);
+        let mid = graph.input_queue_stats(1, 0).unwrap();
+        assert_eq!(mid.overflow, lmflow::OverflowPolicy::Block);
+        assert!(
+            mid.blocked,
+            "expected down to be cooperatively blocked on join.small"
+        );
+        assert!(
+            mid.block_events >= 1,
+            "expected cooperative internal block_events >= 1, got {}",
+            mid.block_events
+        );
+        assert_eq!(mid.dropped_packets, 0);
+
+        for ts in 0..5i64 {
+            let pkt = make_rgba(4, 4, &rgba).unwrap().at(Timestamp(ts));
+            graph.input("gate").unwrap().send(pkt).unwrap();
+        }
+        graph.close_all_inputs();
+        pump_to_completion(&graph);
+        assert!(graph.last_error().is_none(), "err={:?}", graph.last_error());
+
+        let mut block_ts = Vec::new();
+        while let Some(pkt) = out.try_next() {
+            block_ts.push(pkt.timestamp().0);
+        }
+        assert_eq!(block_ts, vec![0, 1, 2, 3, 4]);
+        let st = graph.input_queue_stats(1, 0).unwrap();
+        assert_eq!(st.overflow, lmflow::OverflowPolicy::Block);
+        assert!(!st.blocked);
+        assert_eq!(st.dropped_packets, 0);
+        assert!(st.block_events >= 1);
+    }
 }
