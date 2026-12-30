@@ -1,5 +1,5 @@
 /**
- * Live Webcam Streaming Controller with LMFlow-style drop-oldest backpressure
+ * Live Webcam Streaming Controller with LamFlow-style drop-oldest backpressure
  * and processed-canvas MediaRecorder capture (WebM / MP4).
  */
 

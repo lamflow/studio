@@ -30,7 +30,7 @@
   "heroTitleEn": "Hair-Level AI Background Matting",
   "heroDesc": "提取连续软 Alpha 蒙版并执行 Guided Filter 发丝精修，支持透明 PNG、纯色、渐变与背景虚化。",
   "heroDescEn": "Extracts continuous soft alpha mattes with edge-guided hair refinement for clean transparent cutouts, solid backdrops, or bokeh blur.",
-  "cliExample": "lmflow run pipelines/matting/graph.yaml -- input=portrait.jpg bg_mode=transparent refine_radius=4",
+  "cliExample": "lamflow run pipelines/matting/graph.yaml -- input=portrait.jpg bg_mode=transparent refine_radius=4",
   "defaults": {
     "model": "modnet_q8",
     "bg_mode": "transparent",
@@ -167,7 +167,7 @@
         "title": "尺寸归一化",
         "titleEn": "Resize & Norm",
         "kernel": "ResizeNormalize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 16,
         "y": 50
       },
@@ -185,7 +185,7 @@
         "title": "软 Alpha 上采样",
         "titleEn": "Matte Upsample",
         "kernel": "StudioMatteUpsample",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 374,
         "y": 50
       },
@@ -194,7 +194,7 @@
         "title": "发丝引导滤波",
         "titleEn": "Guided Refine",
         "kernel": "StudioGuidedRefine",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 548,
         "y": 50
       },
@@ -203,7 +203,7 @@
         "title": "抠像合成",
         "titleEn": "Matte Compose",
         "kernel": "StudioMatteCompose",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 718,
         "y": 50
       }
@@ -232,7 +232,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

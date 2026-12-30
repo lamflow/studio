@@ -1,7 +1,7 @@
 /**
- * LMFlow Studio Lazy Dual-Branch Video + Audio Kernels (/studio/video-av-studio)
+ * LamFlow Studio Lazy Dual-Branch Video + Audio Kernels (/studio/video-av-studio)
  *
- * Pure-compute kernels executed directly inside LMFlow's Rust/WASM graph scheduler
+ * Pure-compute kernels executed directly inside LamFlow's Rust/WASM graph scheduler
  * via StudioJsContext (readRgba/emitRgba for video frames, readAudio/emitAudio for PCM).
  * Lazy-loaded on demand only when visiting /studio/video-av-studio.
  */
@@ -152,7 +152,7 @@ function pitchShiftBuffer(input, sr, semitones) {
 }
 
 /**
- * Video-branch LMFlow kernel: grades a video frame RGBA buffer according to style/intensity
+ * Video-branch LamFlow kernel: grades a video frame RGBA buffer according to style/intensity
  * and optionally paints a crisp audio-reactive spectrum/progress bar synced to audio_level.
  */
 function runAvVideoStylize(ctx) {

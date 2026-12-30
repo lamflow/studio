@@ -21,8 +21,8 @@
   "requiresAiModel": false,
   "defaultSample": null,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "tags": [
     "Video",
@@ -31,7 +31,7 @@
     "MediaMux",
     "Native CLI"
   ],
-  "cliExample": "lmflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4",
+  "cliExample": "lamflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4",
   "defaults": {
     "codec": "auto",
     "output_codec": "h264",
@@ -151,7 +151,7 @@
         "title": "视频解码",
         "titleEn": "VideoDecode",
         "kernel": "VideoDecode",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 148,
         "y": 20
       },
@@ -169,7 +169,7 @@
         "title": "发丝导向滤波",
         "titleEn": "MaskRefine",
         "kernel": "MaskRefineKernel",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 416,
         "y": 20
       },
@@ -178,7 +178,7 @@
         "title": "剪影合成",
         "titleEn": "BlackSilhouette",
         "kernel": "BlackSilhouetteKernel",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 416,
         "y": 100
       },
@@ -187,7 +187,7 @@
         "title": "视频编码",
         "titleEn": "VideoEncode",
         "kernel": "VideoEncode",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 550,
         "y": 100
       },
@@ -196,7 +196,7 @@
         "title": "音视频合流",
         "titleEn": "MediaMux",
         "kernel": "MediaMux",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 684,
         "y": 54
       },

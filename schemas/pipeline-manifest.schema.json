@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://lmflow-ai.github.io/studio/schemas/pipeline-manifest.schema.json",
-  "title": "LMFlow Studio Pipeline Manifest",
-  "description": "Declarative manifest for an LMFlow Studio preset pipeline under pipelines/<slug>/manifest.json.",
+  "$id": "https://lamflow.github.io/studio/schemas/pipeline-manifest.schema.json",
+  "title": "LamFlow Studio Pipeline Manifest",
+  "description": "Declarative manifest for an LamFlow Studio preset pipeline under pipelines/<slug>/manifest.json.",
   "type": "object",
   "required": [
     "slug",
@@ -299,7 +299,7 @@
                 "type": "string",
                 "enum": [
                   "io",
-                  "lmflow",
+                  "lamflow",
                   "onnx",
                   "route",
                   "kernel",

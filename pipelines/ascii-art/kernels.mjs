@@ -1,5 +1,5 @@
 /**
- * Per-pipeline custom LMFlow JS kernel for /studio/ascii-art.
+ * Per-pipeline custom LamFlow JS kernel for /studio/ascii-art.
  *
  * Demonstrates a 2-input branch-and-merge hybrid graph:
  *   Port 0 (RGBA): smoothed color plane from Rust StudioEdgeSmooth

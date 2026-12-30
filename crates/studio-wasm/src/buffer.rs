@@ -1,8 +1,8 @@
-//! Typed image and tensor helpers over `lmflow::Packet` (`Builtin::Buffer`).
+//! Typed image and tensor helpers over `lamflow::Packet` (`Builtin::Buffer`).
 
-use lmflow::metadata::MetadataValue;
-use lmflow::packet::{dtype, BufferData, Builtin};
-use lmflow::{Error, Packet, Result};
+use lamflow::metadata::MetadataValue;
+use lamflow::packet::{dtype, BufferData, Builtin};
+use lamflow::{Error, Packet, Result};
 
 /// Parse a `#RRGGBB` or `#RGB` hex color into `[r, g, b]`.
 pub fn parse_hex_rgb(hex: &str, fallback: [u8; 3]) -> [u8; 3] {

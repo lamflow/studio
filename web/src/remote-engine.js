@@ -1,7 +1,7 @@
 import { getLang } from "./i18n.js";
 
-const STORAGE_ENDPOINT_KEY = "lmflow_studio_engine_endpoint";
-const STORAGE_TOKEN_KEY = "lmflow_studio_engine_token";
+const STORAGE_ENDPOINT_KEY = "lamflow_studio_engine_endpoint";
+const STORAGE_TOKEN_KEY = "lamflow_studio_engine_token";
 export const DEFAULT_REMOTE_ENDPOINT = "http://127.0.0.1:8787";
 
 export const STUDIO_CLIENT_PROTOCOL_MAJOR = 1;
@@ -71,17 +71,17 @@ export function normalizeEndpoint(raw) {
 
 /**
  * Pure protocol negotiation between Studio Web (protocol v1.1.0, major 1)
- * and `lmflow studio` companion runtime (/v1/health + /v1/capabilities).
+ * and `lamflow studio` companion runtime (/v1/health + /v1/capabilities).
  * Backward compatible with v1.0 servers that omit `protocol_semver` and range fields.
  */
 export function negotiateProtocol(health, caps = null, lang = null) {
   const en = (lang ?? getLang()) === "en";
-  if (!health?.ok || health.service !== "lmflow-studio") {
+  if (!health?.ok || health.service !== "lamflow-studio") {
     return {
       ok: false,
       error: en
-        ? "Target URL is not a valid lmflow studio runtime service"
-        : "目标地址不是有效的 LMFlow Studio 引擎服务",
+        ? "Target URL is not a valid lamflow studio runtime service"
+        : "目标地址不是有效的 LamFlow Studio 引擎服务",
     };
   }
 
@@ -102,8 +102,8 @@ export function negotiateProtocol(health, caps = null, lang = null) {
     return {
       ok: false,
       error: en
-        ? `Incompatible companion protocol: runtime supports v${minMajor}..v${maxMajor}, Studio requires v${STUDIO_CLIENT_PROTOCOL_MAJOR}. Please upgrade lmflow CLI or refresh Studio.`
-        : `协议版本不兼容：本机引擎支持 v${minMajor}..v${maxMajor}，当前 Studio 需要 v${STUDIO_CLIENT_PROTOCOL_MAJOR}，请升级 lmflow CLI 或刷新页面。`,
+        ? `Incompatible companion protocol: runtime supports v${minMajor}..v${maxMajor}, Studio requires v${STUDIO_CLIENT_PROTOCOL_MAJOR}. Please upgrade lamflow CLI or refresh Studio.`
+        : `协议版本不兼容：本机引擎支持 v${minMajor}..v${maxMajor}，当前 Studio 需要 v${STUDIO_CLIENT_PROTOCOL_MAJOR}，请升级 lamflow CLI 或刷新页面。`,
     };
   }
 
@@ -164,7 +164,7 @@ function authHeaders(extra = {}) {
   }
   // Only send custom protocol header when server advertises v1.1+ CORS support
   if (engineState.negotiation && !engineState.negotiation.legacyV1) {
-    headers["X-LMFlow-Client-Protocol"] = STUDIO_CLIENT_PROTOCOL_SEMVER;
+    headers["X-LamFlow-Client-Protocol"] = STUDIO_CLIENT_PROTOCOL_SEMVER;
   }
   return headers;
 }
@@ -235,12 +235,12 @@ async function diagnoseNetworkError(url) {
         : "浏览器已拦截本地网络访问权限：请点击地址栏左侧的「网站设置 / 权限」图标，允许「本地网络访问 (Local Network Access)」后重新点击连接";
     }
     return en
-      ? "Cannot reach local engine: ensure `lmflow studio` is running in your terminal and allow the browser Local Network Access prompt."
-      : "无法连接到本机引擎：请确认已在终端运行 lmflow studio；若浏览器弹出「访问本地网络设备」提示请点击允许（Chrome 可在地址栏左侧权限设置中开启）";
+      ? "Cannot reach local engine: ensure `lamflow studio` is running in your terminal and allow the browser Local Network Access prompt."
+      : "无法连接到本机引擎：请确认已在终端运行 lamflow studio；若浏览器弹出「访问本地网络设备」提示请点击允许（Chrome 可在地址栏左侧权限设置中开启）";
   }
   return en
-    ? "Cannot reach engine endpoint. Ensure `lmflow studio` is running or check URL / firewall settings."
-    : "无法连接到引擎地址，请确认已在终端运行 lmflow studio，或检查地址/防火墙设置";
+    ? "Cannot reach engine endpoint. Ensure `lamflow studio` is running or check URL / firewall settings."
+    : "无法连接到引擎地址，请确认已在终端运行 lamflow studio，或检查地址/防火墙设置";
 }
 
 async function fetchJson(url, opts = {}) {
@@ -305,14 +305,14 @@ export async function connectRemoteEngine(endpointInput, tokenInput, { silent = 
       const en = getLang() === "en";
       throw new Error(
         en
-          ? "This runtime requires an access token. Enter the token printed by lmflow studio."
+          ? "This runtime requires an access token. Enter the token printed by lamflow studio."
           : "该引擎已开启令牌校验，请填入终端打印的 Token"
       );
     }
 
     const capHeaders = token ? { Authorization: "Bearer " + token } : {};
     if (!preNeg.legacyV1) {
-      capHeaders["X-LMFlow-Client-Protocol"] = STUDIO_CLIENT_PROTOCOL_SEMVER;
+      capHeaders["X-LamFlow-Client-Protocol"] = STUDIO_CLIENT_PROTOCOL_SEMVER;
     }
 
     const caps = await fetchJson(endpoint + "/v1/capabilities", {
@@ -404,7 +404,7 @@ export async function bootstrapRemoteEngineFromHash() {
 
 export function uploadFileToRemoteEngine(file, onProgress) {
   if (engineState.status !== "connected") {
-    return Promise.reject(new Error("尚未连接本机或远程 LMFlow 引擎"));
+    return Promise.reject(new Error("尚未连接本机或远程 LamFlow 引擎"));
   }
   if (typeof XMLHttpRequest === "undefined") {
     return (async () => {
@@ -456,7 +456,7 @@ export function uploadFileToRemoteEngine(file, onProgress) {
       }
     };
 
-    xhr.onerror = () => reject(new Error("上传中断：与 LMFlow 引擎的连接已断开"));
+    xhr.onerror = () => reject(new Error("上传中断：与 LamFlow 引擎的连接已断开"));
     xhr.onabort = () => reject(new Error("文件上传已取消"));
     xhr.send(file);
   });
@@ -522,7 +522,7 @@ export async function submitRemoteJob({
   outputName = "output.mp4",
 }) {
   if (engineState.status !== "connected") {
-    throw new Error("尚未连接本机或远程 LMFlow 引擎");
+    throw new Error("尚未连接本机或远程 LamFlow 引擎");
   }
   const payload = {
     pipeline,
@@ -741,7 +741,7 @@ export function watchRemoteJob(jobId, handlers = {}) {
    ========================================================== */
 
 /**
- * Extract unique kernel names referenced in a LMFlow Graph YAML document.
+ * Extract unique kernel names referenced in a LamFlow Graph YAML document.
  */
 export function extractYamlKernelNames(yamlText) {
   const names = new Set();
@@ -835,7 +835,7 @@ export function checkPipelineRuntimeReadiness(yamlText, capabilities) {
 }
 
 /**
- * Aggregate per-node execution durations (ms) from LMFlow Chrome Trace Event JSON.
+ * Aggregate per-node execution durations (ms) from LamFlow Chrome Trace Event JSON.
  */
 export function extractNodeTimingsFromTrace(traceJson) {
   const events = Array.isArray(traceJson)

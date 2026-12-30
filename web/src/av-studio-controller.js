@@ -1,11 +1,11 @@
 /**
- * LMFlow Studio Generic Browser Video / Video+Audio Controller
+ * LamFlow Studio Generic Browser Video / Video+Audio Controller
  *
- * Runs ANY community `category: "video"` + `defaultRuntime: "wasm"` LMFlow pipeline
- * 100% inside the browser (ZERO lmflow studio server required):
- *  - Video branch (`rgba` -> video output): executed per frame inside lmflow::Graph WASM
+ * Runs ANY community `category: "video"` + `defaultRuntime: "wasm"` LamFlow pipeline
+ * 100% inside the browser (ZERO lamflow studio server required):
+ *  - Video branch (`rgba` -> video output): executed per frame inside lamflow::Graph WASM
  *    (composing built-in Rust WASM kernels and/or lazy-loaded `pipelines/<slug>/kernels.mjs`)
- *  - Optional audio branch (`audio` -> audio output): executed inside lmflow::Graph WASM,
+ *  - Optional audio branch (`audio` -> audio output): executed inside lamflow::Graph WASM,
  *    or passed through cleanly for video-only pipelines
  *  - Optional audio-reactive coupling: per-frame RMS energy feeds `{{audio_level}}` and
  *    normalized timeline position feeds `{{frame_progress}}`
@@ -172,7 +172,7 @@ export function drawAvSampleFrame(sampleId, canvas, tSec, durationSec, audioLeve
     ctx.fillRect(18, 16, 200, 28);
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText("LMFLOW A/V · " + formatAudioTime(tSec), 28, 34);
+    ctx.fillText("LAMFLOW A/V · " + formatAudioTime(tSec), 28, 34);
     return;
   }
 
@@ -262,7 +262,7 @@ export function drawAvSampleFrame(sampleId, canvas, tSec, durationSec, audioLeve
   ctx.fillText("ON AIR · A/V", tx + 24, h * 0.25 + 16);
   ctx.fillStyle = "#f8fafc";
   ctx.font = "700 24px system-ui, -apple-system, sans-serif";
-  ctx.fillText("LMFlow Studio", tx, h * 0.43);
+  ctx.fillText("LamFlow Studio", tx, h * 0.43);
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 13px system-ui, -apple-system, sans-serif";
   ctx.fillText("Video + Audio WASM Graph", tx, h * 0.51);

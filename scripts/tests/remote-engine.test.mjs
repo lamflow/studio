@@ -28,7 +28,7 @@ test("negotiateProtocol: accepts v1.1 runtime and extracts ABI, features, sandbo
   const res = negotiateProtocol(
     {
       ok: true,
-      service: "lmflow-studio",
+      service: "lamflow-studio",
       protocol_version: 1,
       min_protocol_version: 1,
       max_protocol_version: 1,
@@ -64,7 +64,7 @@ test("negotiateProtocol: accepts v1.1 runtime and extracts ABI, features, sandbo
 
 test("negotiateProtocol: backward compatible with legacy v1.0 runtime", () => {
   const res = negotiateProtocol(
-    { ok: true, service: "lmflow-studio", protocol_version: 1, version: "0.10.0" },
+    { ok: true, service: "lamflow-studio", protocol_version: 1, version: "0.10.0" },
     { protocol_version: 1, version: "0.10.0", kernels: [{ name: "FileSource", language: "rust" }] },
     "en"
   );
@@ -79,7 +79,7 @@ test("negotiateProtocol: rejects incompatible major version and invalid service"
   const badMajor = negotiateProtocol(
     {
       ok: true,
-      service: "lmflow-studio",
+      service: "lamflow-studio",
       protocol_version: 2,
       min_protocol_version: 2,
       max_protocol_version: 2,
@@ -114,7 +114,7 @@ test("extractYamlKernelNames & checkPipelineRuntimeReadiness detect missing kern
       { name: "VideoEncode", language: "cpp" },
     ],
     plugins: [
-      { name: "lmflow-onnx", version: "0.2.0", compatible: false, compatibility_error: "requires >= 9.0.0" },
+      { name: "lamflow-onnx", version: "0.2.0", compatible: false, compatibility_error: "requires >= 9.0.0" },
     ],
   };
   const readiness = checkPipelineRuntimeReadiness(yaml, caps);
@@ -166,12 +166,12 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
 
     if (url.pathname === "/v1/health") {
       // Must NOT send custom client-protocol header on /v1/health (CORS simple request)
-      assert.equal(req.headers["x-lmflow-client-protocol"], undefined);
+      assert.equal(req.headers["x-lamflow-client-protocol"], undefined);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
           ok: true,
-          service: "lmflow-studio",
+          service: "lamflow-studio",
           protocol_version: 1,
           min_protocol_version: 1,
           max_protocol_version: 1,
@@ -233,7 +233,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
               contract: { status: "declared", inputs: [], outputs: [{ name: "values" }] },
             },
           ],
-          plugins: [{ name: "lmflow-onnx", version: "0.3.0", compatible: true, present: true, kernels: ["OnnxRun"] }],
+          plugins: [{ name: "lamflow-onnx", version: "0.3.0", compatible: true, present: true, kernels: ["OnnxRun"] }],
           tools: { ffmpeg: true },
         })
       );
@@ -248,7 +248,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
 
     if (url.pathname === "/v1/plugins") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, plugins: [{ name: "lmflow-onnx", compatible: true }] }));
+      res.end(JSON.stringify({ ok: true, plugins: [{ name: "lamflow-onnx", compatible: true }] }));
       return;
     }
 
@@ -280,7 +280,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
           JSON.stringify({
             ok: true,
             nodes: [{ name: "src", kernel: "FileSource" }],
-            dot: "digraph lmflow { src; }",
+            dot: "digraph lamflow { src; }",
             sandbox: { allow_host_paths: false, ok: true, error: null },
           })
         );
@@ -290,7 +290,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
 
     if (url.pathname === "/v1/jobs/job-1/metrics") {
       res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4" });
-      res.end("lmflow_graph_steps_total 4\n");
+      res.end("lamflow_graph_steps_total 4\n");
       return;
     }
 
@@ -317,7 +317,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
   try {
     const caps = await connectRemoteEngine(baseUrl, "secret-tok");
     assert.equal(caps.version, "0.14.0");
-    assert.equal(seenHeaders["/v1/capabilities"]["x-lmflow-client-protocol"], STUDIO_CLIENT_PROTOCOL_SEMVER);
+    assert.equal(seenHeaders["/v1/capabilities"]["x-lamflow-client-protocol"], STUDIO_CLIENT_PROTOCOL_SEMVER);
     assert.equal(hasRemoteFeature("check_config_dot"), true);
     assert.equal(getRemoteEngineState().plugins.length, 1);
 
@@ -339,7 +339,7 @@ test("end-to-end protocol v1.1 HTTP client handshake, check-config DOT, plugins,
     assert.equal(checkedErr.diagnostics[0].message, "unknown kernel Foo");
 
     const metrics = await fetchRemoteJobMetrics("job-1");
-    assert.match(metrics, /lmflow_graph_steps_total/);
+    assert.match(metrics, /lamflow_graph_steps_total/);
 
     const yaml = await fetchRemoteJobYaml("job-1");
     assert.equal(yaml, "nodes: []\n");

@@ -1,10 +1,10 @@
-//! AI Super-Resolution LMFlow kernels:
+//! AI Super-Resolution LamFlow kernels:
 //!   - StudioSrTilePreprocess: extract reflected tile ROI to NCHW [1, 3, th, tw] F32 in [0, 1]
 //!   - StudioSrScaleFinish: crisp area/bilinear target scale conversion (e.g. 4x AI -> supersampled 2x or native 4x)
 //!   - StudioDetailEnhance: edge-aware unsharp micro-contrast + natural bicubic blend
 
-use lmflow::packet::type_id;
-use lmflow::{Kernel, KernelContract, KernelCtx, Result};
+use lamflow::packet::type_id;
+use lamflow::{Kernel, KernelContract, KernelCtx, Result};
 
 use crate::buffer::{clamp_u8, make_f32_tensor, make_rgba, read_rgba};
 

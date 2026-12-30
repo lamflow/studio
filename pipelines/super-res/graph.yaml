@@ -1,7 +1,7 @@
-# LMFlow Studio Preset Pipeline: super-res (Tiled AI 2x/4x Super-Resolution)
+# LamFlow Studio Preset Pipeline: super-res (Tiled AI 2x/4x Super-Resolution)
 # Stage 1: StudioSrTilePreprocess (mirror-padded RGB [0,1] tiles)
 # Stage 2: ClearReality / Real-ESRGAN x4v3 + seamless overlap feather stitch
-# Stage 3: LMFlow Postprocess Graph (2x supersampled area finish + micro-contrast enhance)
+# Stage 3: LamFlow Postprocess Graph (2x supersampled area finish + micro-contrast enhance)
 stats: full
 
 executors:

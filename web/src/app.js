@@ -207,7 +207,7 @@ const state = {
   webcamRecordAudio: true,
   webcamRecordElapsedMs: 0,
   lastWebcamInspectorRefresh: 0,
-  // Local/remote lmflow studio video execution state
+  // Local/remote lamflow studio video execution state
   videoFile: null,
   videoLocalUrl: null,
   videoResultUrl: null,
@@ -369,7 +369,7 @@ function renderRemoteEngineSection() {
     const metaRow = $("rtRemoteMetaRow");
     metaRow.innerHTML = "";
     const metas = [
-      `lmflow v${caps.version || "?"}`,
+      `lamflow v${caps.version || "?"}`,
       t("remoteProtoPill", { ver: neg.protocolSemver || "1.0.0" }),
       ...(neg.coreAbiVersion != null
         ? [t("remoteAbiPill", { core: neg.coreAbiVersion, plugin: neg.pluginAbiVersion ?? "?" })]
@@ -525,7 +525,7 @@ function renderRemoteJobsList() {
           if (parsed.spanCount > 0) {
             state.timings = parsed.timings;
             state.lastRunMeta = {
-              engineLabel: `Native lmflow v${remote.capabilities?.version || "?"}`,
+              engineLabel: `Native lamflow v${remote.capabilities?.version || "?"}`,
               steps: parsed.spanCount,
               backend: "native",
               cacheHit: false,
@@ -560,7 +560,7 @@ function renderRemoteJobsList() {
       b.addEventListener("click", async () => {
         try {
           const dot = await fetchRemoteJobDiagDot(job.job_id);
-          downloadTextArtifact(`lmflow-${job.job_id}.dot`, dot, "text/vnd.graphviz;charset=utf-8");
+          downloadTextArtifact(`lamflow-${job.job_id}.dot`, dot, "text/vnd.graphviz;charset=utf-8");
         } catch (err) {
           showToast(t("toastArtifactErr", { msg: err?.message || err }));
         }
@@ -575,7 +575,7 @@ function renderRemoteJobsList() {
       b.addEventListener("click", async () => {
         try {
           const prom = await fetchRemoteJobMetrics(job.job_id);
-          downloadTextArtifact(`lmflow-${job.job_id}-metrics.prom`, prom);
+          downloadTextArtifact(`lamflow-${job.job_id}-metrics.prom`, prom);
         } catch (err) {
           showToast(t("toastArtifactErr", { msg: err?.message || err }));
         }
@@ -590,7 +590,7 @@ function renderRemoteJobsList() {
       b.addEventListener("click", async () => {
         try {
           const yaml = await fetchRemoteJobYaml(job.job_id);
-          downloadTextArtifact(`lmflow-${job.job_id}.yaml`, yaml, "application/x-yaml;charset=utf-8");
+          downloadTextArtifact(`lamflow-${job.job_id}.yaml`, yaml, "application/x-yaml;charset=utf-8");
         } catch (err) {
           showToast(t("toastArtifactErr", { msg: err?.message || err }));
         }
@@ -755,7 +755,7 @@ function detectRouteSlug() {
   const seg = rel.replace(/^\/|\/$/g, "").split("/")[0];
   if (seg && getPipelineBySlug(seg)) return seg;
 
-  const meta = document.querySelector('meta[name="lmflow-studio-slug"]');
+  const meta = document.querySelector('meta[name="lamflow-studio-slug"]');
   if (meta && meta.content && getPipelineBySlug(meta.content)) {
     return meta.content;
   }
@@ -819,20 +819,26 @@ function syncRouteView(slug, searchOverride = null) {
 
   window.scrollTo(0, 0);
 
+  const seoOverview = $("pplSeoOverview");
   if (!ppl) {
     releaseCanvas($("beforeCanvas"));
     releaseCanvas($("afterCanvas"));
     document.title = t("siteTitle");
     $("pplView").classList.add("hidden");
+    if (seoOverview) seoOverview.classList.add("hidden");
     $("galleryView").classList.remove("hidden");
     updateRuntimeBadgeUi();
     renderGallery();
     return;
   }
 
-  document.title = `${pick(ppl, "name")} — LMFlow Studio · LMFlow-AI`;
+  document.title = `${pick(ppl, "name")} — LamFlow Studio`;
   $("galleryView").classList.add("hidden");
   $("pplView").classList.remove("hidden");
+  if (seoOverview) {
+    const matchesPrerender = seoOverview.dataset.slug === ppl.slug;
+    seoOverview.classList.toggle("hidden", !matchesPrerender);
+  }
   openPipeline(ppl, searchOverride !== null ? searchOverride : window.location.search);
 }
 
@@ -985,7 +991,7 @@ async function renderCardThumbnail(canvas, ppl) {
       ctx.fill();
     }
 
-    // Bottom lane: transformed LMFlow wave (indigo/violet/cyan gradient)
+    // Bottom lane: transformed LamFlow wave (indigo/violet/cyan gradient)
     const wGrad = ctx.createLinearGradient(padX, 0, w - padX, 0);
     wGrad.addColorStop(0, "#818cf8");
     wGrad.addColorStop(0.5, "#c084fc");
@@ -1325,7 +1331,7 @@ function renderGallery() {
         <span class="file-chip indigo">manifest.json</span>
         <span class="file-chip cyan">graph.yaml</span>
       </div>
-      <a class="add-contribute-link" href="https://github.com/lmflow-ai/studio/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">${t("contributeCardAction")}</a>
+      <a class="add-contribute-link" href="https://github.com/lamflow/studio/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">${t("contributeCardAction")}</a>
     `;
     grid.appendChild(addCard);
   }
@@ -1509,7 +1515,7 @@ async function toggleWebcamRecording() {
         syncWebcamUi();
         if (res?.blob && res.blob.size > 0) {
           const slug = state.ppl?.slug || "live";
-          const filename = "lmflow-" + slug + "-live." + res.ext;
+          const filename = "lamflow-" + slug + "-live." + res.ext;
           triggerBlobDownload(res.blob, filename);
           showToast(
             t(res.hasAudio ? "toastRecSavedWithAudio" : "toastRecSaved", {
@@ -1802,7 +1808,7 @@ function updateModelPromptOverlay() {
 function applyPipelineHeaderCopy() {
   const ppl = state.ppl;
   if (!ppl) return;
-  document.title = `${pick(ppl, "name")} — LMFlow Studio · LMFlow-AI`;
+  document.title = `${pick(ppl, "name")} — LamFlow Studio · LamFlow`;
   $("pplTitle").textContent = pick(ppl, "shortName") || pick(ppl, "name");
   $("pplRouteBadge").textContent = `/studio/${ppl.slug}`;
   $("sidebarBadge").textContent = pick(ppl, "nodeCountLabel") || `${(ppl.dag?.nodes || []).length}`;
@@ -1900,7 +1906,7 @@ function openPipeline(ppl, searchStr) {
     $("afterTag").textContent = pick(ppl, "shortName") || t("viewResult");
     syncCompareClip();
   } else {
-    $("videoCliCode").textContent = "$ " + (ppl.cliExample || "lmflow run " + ppl.yamlPath);
+    $("videoCliCode").textContent = "$ " + (ppl.cliExample || "lamflow run " + ppl.yamlPath);
   }
 
   renderControls();
@@ -2734,7 +2740,7 @@ function exportCurrentAudioWav() {
   }
   const blob = encodeWavPcm16(state.audioProcSamples, state.audioSampleRate, 1);
   const preset = state.params?.preset || "voice";
-  const fileName = `lmflow-${state.ppl?.slug || "voice"}-${preset}.wav`;
+  const fileName = `lamflow-${state.ppl?.slug || "voice"}-${preset}.wav`;
   triggerBlobDownload(blob, fileName);
   showToast(t("toastAudioExported", { name: fileName, size: formatByteSize(blob.size) }));
 }
@@ -3120,7 +3126,7 @@ async function runCurrentAvStudioPipeline(customYamlOverride = null) {
     state.doneNodeIds = new Set((getEffectiveDag(state.ppl)?.nodes || []).map((n) => n.id));
     const hasJsNode = merged.timeline.some((entry) => entry.backend === "js");
     state.lastRunMeta = {
-      engineLabel: branches.hasAudioBranch ? "LMFlow-AI · Browser A/V WASM" : "LMFlow-AI · Browser Video WASM",
+      engineLabel: branches.hasAudioBranch ? "LamFlow · Browser A/V WASM" : "LamFlow · Browser Video WASM",
       ep: branches.hasAudioBranch ? "WASM Dual-Branch" : "WASM Video",
       backend: hasJsNode ? "js" : "cpu",
       steps: merged.steps,
@@ -3181,8 +3187,8 @@ async function exportCurrentAvVideo() {
     const slug = state.ppl?.slug || "av";
     const filename =
       state.params?.video_style && state.params?.audio_preset
-        ? "lmflow-av-" + state.params.video_style + "-" + state.params.audio_preset + "." + res.ext
-        : "lmflow-" + slug + "." + res.ext;
+        ? "lamflow-av-" + state.params.video_style + "-" + state.params.audio_preset + "." + res.ext
+        : "lamflow-" + slug + "." + res.ext;
     triggerBlobDownload(res.blob, filename);
     showToast(
       t(res.hasAudio ? "toastAvExportDone" : "toastAvExportVideoOnly", {
@@ -3220,7 +3226,7 @@ function stopAvStudioWorkbench(silent = false) {
 
 
 /* ==========================================================
-   RUN REAL LMFLOW ENGINE IMAGE PIPELINE
+   RUN REAL LAMFLOW ENGINE IMAGE PIPELINE
    ========================================================== */
 function ensureAlphaMaskIfNeeded() {
   if (
@@ -3412,7 +3418,7 @@ function handleDepthClickRefocus(clientX, clientY) {
 }
 
 /* ==========================================================
-   LOCAL / REMOTE LMFLOW ENGINE VIDEO EXECUTION
+   LOCAL / REMOTE LAMFLOW ENGINE VIDEO EXECUTION
    ========================================================== */
 function syncVideoStageUi() {
   const remote = getRemoteEngineState();
@@ -3586,7 +3592,7 @@ async function runCurrentVideoPipeline() {
       yaml,
       params: {},
       uploadId: uploaded.upload_id,
-      outputName: `lmflow-${state.ppl.slug}.mp4`,
+      outputName: `lamflow-${state.ppl.slug}.mp4`,
     });
     state.videoJobId = created.job_id;
     updateVideoJobPanel({
@@ -3660,7 +3666,7 @@ async function runCurrentVideoPipeline() {
             state.timings = parsed.timings;
             const caps = getRemoteEngineState().capabilities || {};
             state.lastRunMeta = {
-              engineLabel: `Native lmflow v${caps.version || "?"}`,
+              engineLabel: `Native lamflow v${caps.version || "?"}`,
               steps: parsed.spanCount,
               backend: "native",
               cacheHit: false,
@@ -3751,7 +3757,7 @@ function renderVideoJobArtifacts(jobId) {
     });
     addBtn(t("artifactDownloadTrace"), () => {
       downloadTextArtifact(
-        `lmflow-${slug}-${jobId}-trace.json`,
+        `lamflow-${slug}-${jobId}-trace.json`,
         JSON.stringify(state.lastRemoteTrace, null, 2),
         "application/json;charset=utf-8"
       );
@@ -3760,7 +3766,7 @@ function renderVideoJobArtifacts(jobId) {
   if (state.lastRemoteDiagDot) {
     addBtn(t("artifactDownloadDot"), () => {
       downloadTextArtifact(
-        `lmflow-${slug}-${jobId}.dot`,
+        `lamflow-${slug}-${jobId}.dot`,
         state.lastRemoteDiagDot,
         "text/vnd.graphviz;charset=utf-8"
       );
@@ -3768,13 +3774,13 @@ function renderVideoJobArtifacts(jobId) {
   }
   if (state.lastRemoteMetrics) {
     addBtn(t("artifactDownloadMetrics"), () => {
-      downloadTextArtifact(`lmflow-${slug}-${jobId}-metrics.prom`, state.lastRemoteMetrics);
+      downloadTextArtifact(`lamflow-${slug}-${jobId}-metrics.prom`, state.lastRemoteMetrics);
     });
   }
   if (state.lastRemoteYaml) {
     addBtn(t("artifactDownloadYaml"), () => {
       downloadTextArtifact(
-        `lmflow-${slug}-${jobId}.yaml`,
+        `lamflow-${slug}-${jobId}.yaml`,
         state.lastRemoteYaml,
         "application/x-yaml;charset=utf-8"
       );
@@ -3875,7 +3881,7 @@ function syncYamlPlaygroundUi() {
         dotBtn.textContent = t("yamlCheckDotBtn");
         dotBtn.addEventListener("click", () => {
           downloadTextArtifact(
-            `lmflow-${state.ppl?.slug || "graph"}-check.dot`,
+            `lamflow-${state.ppl?.slug || "graph"}-check.dot`,
             res.dot,
             "text/vnd.graphviz;charset=utf-8"
           );
@@ -4232,7 +4238,7 @@ function renderTimelineInspector() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `lmflow-${slug}-trace.json`;
+      a.download = `lamflow-${slug}-trace.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast(t("timelineExported"));
@@ -4253,7 +4259,7 @@ function refreshInspectorYamlAndCli() {
   if (state.ppl.slug === "matting" && state.params?.bg_mode === "custom") {
     const modelSpec = AI_MODELS[state.params?.model || state.ppl.defaults?.model];
     yamlText = [
-      `# LMFlow Studio — Dual-Image Matting Fusion (/studio/matting)`,
+      `# LamFlow Studio — Dual-Image Matting Fusion (/studio/matting)`,
       `# Model: ${state.params?.model || "modnet_q8"}`,
       `stats: full`,
       `executors:`,
@@ -4300,7 +4306,7 @@ function refreshInspectorYamlAndCli() {
     .join(" ");
   const inDemo =
     state.ppl.category === "video" ? "clip.mp4" : state.ppl.category === "audio" ? "voice.wav" : "photo.png";
-  const cli = `$ lmflow run ${state.ppl.yamlPath} \\\n    -- input=${inDemo} ${overrides}`;
+  const cli = `$ lamflow run ${state.ppl.yamlPath} \\\n    -- input=${inDemo} ${overrides}`;
   $("inspectorCliCode").textContent = cli;
   if (isNativeVideoPipeline(state.ppl)) {
     $("videoCliCode").textContent = cli;
@@ -4651,7 +4657,7 @@ function wireEvents() {
       quality: state.exportQuality / 100,
       splitRatio: state.splitRatio,
       watermark: state.exportWatermark,
-      watermarkText: `LMFlow-AI · ${pplName}`,
+      watermarkText: `LamFlow · ${pplName}`,
       beforeLabel: t("exportBeforeTag"),
       afterLabel: state.viewMode === "alpha" && state.maskCanvas ? (pick(state.ppl, "maskViewLabel") || t("viewAlpha")) : pplName,
     };
@@ -4773,7 +4779,7 @@ function wireEvents() {
       const isMask = state.viewMode === "alpha" && state.maskCanvas;
       const layoutSuffix = opts.layout !== "result" ? `-${opts.layout}` : "";
       const maskSuffix = isMask ? (state.ppl.slug === "depth-bokeh" ? "-depth" : "-alpha") : "";
-      const filename = `lmflow-${state.ppl.slug}${maskSuffix}${layoutSuffix}.${fmt.ext}`;
+      const filename = `lamflow-${state.ppl.slug}${maskSuffix}${layoutSuffix}.${fmt.ext}`;
       triggerBlobDownload(blob, filename);
       showToast(t("toastExported", { name: filename }));
       closeExportModal();
@@ -4835,7 +4841,7 @@ function wireEvents() {
       }
       const a = document.createElement("a");
       a.href = state.videoResultDownloadUrl;
-      a.download = `lmflow-${state.ppl.slug}.mp4`;
+      a.download = `lamflow-${state.ppl.slug}.mp4`;
       a.click();
       showToast(t("toastStartVideoDownload"));
       return;
@@ -4863,7 +4869,7 @@ function wireEvents() {
     setTimeout(() => $("remoteEndpointInput")?.focus(), 50);
   });
   $("copyStudioStartBtn").addEventListener("click", () => {
-    copyText("lmflow studio --open", t("toastCopyStudioCmd"));
+    copyText("lamflow studio --open", t("toastCopyStudioCmd"));
   });
   $("videoViewToggle").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-video-view]");
@@ -5321,7 +5327,7 @@ function wireEvents() {
       state.lastTimeline = tele.timeline || null;
       state.lastOutputMeta = tele.outputMeta || null;
       state.lastRunMeta = {
-        engineLabel: tele.engineLabel || "LMFlow-AI · Live AudioWorklet",
+        engineLabel: tele.engineLabel || "LamFlow · Live AudioWorklet",
         ep: "AudioWorklet",
         backend: "js",
         steps: tele.steps || 0,
@@ -5539,7 +5545,7 @@ applyEmbedModeFromQuery();
 wireEvents();
 syncRouteView(detectRouteSlug());
 
-// Auto-pair if opened via `lmflow studio --open` (#engine=...&token=...) or restore session
+// Auto-pair if opened via `lamflow studio --open` (#engine=...&token=...) or restore session
 bootstrapRemoteEngineFromHash().then((res) => {
   if (res.paired && res.connected) {
     showToast(t("toastAutoPaired"));
@@ -5548,7 +5554,7 @@ bootstrapRemoteEngineFromHash().then((res) => {
   }
 });
 
-// Initialize LMFlow engine in background worker immediately
+// Initialize LamFlow engine in background worker immediately
 initStudioEngine()
   .then(async () => {
     updateRuntimeBadgeUi();

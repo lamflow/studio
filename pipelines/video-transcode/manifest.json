@@ -21,8 +21,8 @@
   "requiresAiModel": false,
   "defaultSample": null,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "tags": [
     "Video",
@@ -32,7 +32,7 @@
     "MediaMux",
     "Audio-Preserving"
   ],
-  "cliExample": "lmflow run pipelines/video-transcode/graph.yaml -- input=clip.mp4 output=transcoded.mp4",
+  "cliExample": "lamflow run pipelines/video-transcode/graph.yaml -- input=clip.mp4 output=transcoded.mp4",
   "defaults": {
     "input_format": "auto",
     "output_format": "h264"
@@ -96,7 +96,7 @@
         "title": "解码视频帧",
         "titleEn": "VideoDecode",
         "kernel": "VideoDecode",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 170,
         "y": 18
       },
@@ -105,7 +105,7 @@
         "title": "重编码视频",
         "titleEn": "VideoEncode",
         "kernel": "VideoEncode",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 326,
         "y": 18
       },
@@ -114,7 +114,7 @@
         "title": "音视频合流 MP4",
         "titleEn": "MediaMux (MP4)",
         "kernel": "MediaMux",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 482,
         "y": 46
       },

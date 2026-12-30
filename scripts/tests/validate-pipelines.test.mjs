@@ -21,7 +21,7 @@ function writeMinimalPipeline(root, slug, kernelName, kernelsCode) {
       {
         slug,
         order: 1,
-        author: { name: "Test", github: "lmflow-ai" },
+        author: { name: "Test", github: "lamflow" },
         name: "Test",
         nameEn: "Test",
         summary: "Test pipeline",

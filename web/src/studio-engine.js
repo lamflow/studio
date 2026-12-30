@@ -1,5 +1,5 @@
 /**
- * Main-thread client for the LMFlow Studio Web Worker (LMFlow local engine + GPU compute + AI models).
+ * Main-thread client for the LamFlow Studio Web Worker (LamFlow local engine + GPU compute + AI models).
  */
 
 import { AI_MODELS, hydrateYaml } from "./pipelines.js";
@@ -11,7 +11,7 @@ let hasLoadedAiInWorker = false;
 let runtimeInfo = {
   ready: false,
   studioVersion: "0.1.0",
-  lmflowAbiVersion: null,
+  lamflowAbiVersion: null,
   kernels: [],
   webgpuAvailable: false,
   webgpuInfo: { available: false },
@@ -99,7 +99,7 @@ function ensureWorker() {
       if (msg.ok) {
         entry.resolve(msg.result);
       } else {
-        const err = new Error(msg.error || "LMFlow Studio Worker execution failed");
+        const err = new Error(msg.error || "LamFlow Studio Worker execution failed");
         if (isOomLikeError(err)) {
           recycleWorker("oom-recovery", { force: true });
         }
@@ -316,7 +316,7 @@ function getPipelineModelId(ppl, params) {
 }
 
 /**
- * Execute a real LMFlow Studio preset pipeline inside the Web Worker.
+ * Execute a real LamFlow Studio preset pipeline inside the Web Worker.
  * Supports: pixelate, cartoon, matting, silhouette, depth-bokeh, super-res
  */
 export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () => {}, opts = {}) {
@@ -406,7 +406,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       tiles: res.tiles || 1,
       inputDims: [sw, sh],
       outputDims: [res.width, res.height],
-      engineLabel: res.engineLabel || "LMFlow-AI",
+      engineLabel: res.engineLabel || "LamFlow",
       ep: res.ep || "",
       postBackend: res.postBackend || "cpu",
       cacheHit: Boolean(res.cacheHit),
@@ -468,7 +468,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       timeline: res.timeline || [],
       dot: res.dot || "",
       steps: res.steps || 0,
-      engineLabel: res.engineLabel || "LMFlow-AI",
+      engineLabel: res.engineLabel || "LamFlow",
       ep: res.ep || "",
       postBackend: res.postBackend || "cpu",
       cacheHit: Boolean(res.cacheHit),
@@ -511,7 +511,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       dot: res.dot || "",
       diagDot: res.diagDot || "",
       steps: res.steps || 0,
-      engineLabel: res.engineLabel || "LMFlow-AI",
+      engineLabel: res.engineLabel || "LamFlow",
       ep: res.ep || "",
       postBackend: res.postBackend || "cpu",
       cacheHit: false,
@@ -551,7 +551,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
       dot: res.dot || "",
       diagDot: res.diagDot || "",
       steps: res.steps || 0,
-      engineLabel: res.engineLabel || "LMFlow-AI",
+      engineLabel: res.engineLabel || "LamFlow",
       ep: res.ep || "",
       postBackend: res.postBackend || "cpu",
       cacheHit: false,
@@ -586,7 +586,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
     releaseCanvas(fitCanvas);
 
     postYaml = [
-      `# LMFlow Studio — Dual-Image Matting Fusion (/studio/matting)`,
+      `# LamFlow Studio — Dual-Image Matting Fusion (/studio/matting)`,
       `# Model: ${modelId}`,
       `stats: full`,
       `executors:`,
@@ -665,7 +665,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
     timeline: res.timeline || [],
     dot: res.dot || "",
     steps: res.steps || 0,
-    engineLabel: res.engineLabel || "LMFlow-AI",
+    engineLabel: res.engineLabel || "LamFlow",
     ep: res.ep || "",
     postBackend: res.postBackend || "cpu",
     cacheHit: Boolean(res.cacheHit),
@@ -675,7 +675,7 @@ export async function runStudioPipeline(ppl, srcCanvas, params, onProgress = () 
 }
 
 /**
- * Execute an arbitrary user-edited LMFlow YAML graph directly inside the Studio Web Worker.
+ * Execute an arbitrary user-edited LamFlow YAML graph directly inside the Studio Web Worker.
  * Supports standard DAGs, conditional type: route graphs, and cyclic back_edges graphs.
  */
 export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {}, opts = {}) {
@@ -715,7 +715,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
     dot: res.dot || "",
     diagDot: res.diagDot || "",
     steps: res.steps || 0,
-    engineLabel: res.engineLabel || "LMFlow-AI",
+    engineLabel: res.engineLabel || "LamFlow",
     ep: res.ep || "",
     postBackend: res.postBackend || "cpu",
     cacheHit: false,
@@ -724,7 +724,7 @@ export async function runCustomYamlGraph(yaml, srcCanvas, onProgress = () => {},
 }
 
 /**
- * Execute an LMFlow Studio audio pipeline (e.g. /studio/voice-changer) inside the Web Worker.
+ * Execute an LamFlow Studio audio pipeline (e.g. /studio/voice-changer) inside the Web Worker.
  * Accepts mono/interleaved Float32Array PCM + sampleRate and returns transformed PCM + telemetry.
  */
 export async function runAudioPipeline(
@@ -769,7 +769,7 @@ export async function runAudioPipeline(
     dot: res.dot || "",
     diagDot: res.diagDot || "",
     steps: res.steps || 0,
-    engineLabel: res.engineLabel || "LMFlow-AI",
+    engineLabel: res.engineLabel || "LamFlow",
     ep: res.ep || "",
     postBackend: res.postBackend || "js",
     cacheHit: false,
@@ -844,7 +844,7 @@ export async function stepAudioStreamChunk(ppl, samples, sampleRate, params, opt
     dot: res.dot || "",
     diagDot: res.diagDot || "",
     steps: res.steps || 0,
-    engineLabel: res.engineLabel || "LMFlow-AI",
+    engineLabel: res.engineLabel || "LamFlow",
     ep: res.ep || "",
     postBackend: res.postBackend || "js",
     abiVersion: res.abiVersion,

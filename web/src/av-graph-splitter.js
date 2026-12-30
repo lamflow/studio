@@ -1,5 +1,5 @@
 /**
- * Generic LMFlow Browser Video / Video+Audio Graph YAML Splitter
+ * Generic LamFlow Browser Video / Video+Audio Graph YAML Splitter
  *
  * Allows ANY community pipeline with `category: "video"` and `defaultRuntime: "wasm"`
  * to reuse the browser `#avStage` workbench (camera+mic recording, file upload,
@@ -348,7 +348,7 @@ function emitSubgraphYaml({ topScalars, executors, branchNodes, inputPort, termi
   const renderedNodeBlocks = branchNodes.map((node) => {
     let lines = node.rawLines.slice();
     if (needsInternalOutEscape) {
-      lines = rewritePortNameInNodeLines(lines, "out", "__lmflow_internal_out");
+      lines = rewritePortNameInNodeLines(lines, "out", "__lamflow_internal_out");
     }
     if (terminalPort && terminalPort !== "out") {
       lines = rewritePortNameInNodeLines(lines, terminalPort, "out");
@@ -420,7 +420,7 @@ export function hydrateAvGraphTemplate(yamlTemplate, params = {}, defaults = {},
 }
 
 /**
- * Partition an arbitrary browser Video / Video+Audio LMFlow `graph.yaml` into:
+ * Partition an arbitrary browser Video / Video+Audio LamFlow `graph.yaml` into:
  *   - `videoYaml`: standalone `input_ports: [rgba]` -> `output_ports: [out]` graph
  *   - `audioYaml`: optional standalone `input_ports: [audio]` -> `output_ports: [out]` graph (or `null` for video-only passthrough)
  */
@@ -657,7 +657,7 @@ export function buildAvBranchYamls(pplOrYaml, params = {}, runtimeCtx = {}) {
   const hydrated = hydrateAvGraphTemplate(yamlTemplate, params, defaults, runtimeCtx);
   const split = splitAvGraphYaml(hydrated);
   if (!split.ok) {
-    throw new Error(split.error || "Invalid browser video LMFlow graph YAML");
+    throw new Error(split.error || "Invalid browser video LamFlow graph YAML");
   }
   return split;
 }

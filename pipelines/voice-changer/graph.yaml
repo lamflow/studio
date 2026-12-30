@@ -1,4 +1,4 @@
-# LMFlow Studio — Streaming Voice Changer Pipeline (/studio/voice-changer)
+# LamFlow Studio — Streaming Voice Changer Pipeline (/studio/voice-changer)
 # All 4 audio DSP kernels are stateful streaming kernels lazy-loaded from pipelines/voice-changer/kernels.mjs.
 # Runs identically for one-shot recordings (run_audio_graph) and live real-time microphone streams (AudioGraphSession).
 

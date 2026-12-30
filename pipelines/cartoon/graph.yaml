@@ -1,4 +1,4 @@
-# LMFlow Studio — Preset PPL: Cartoonize (/studio/cartoon)
+# LamFlow Studio — Preset PPL: Cartoonize (/studio/cartoon)
 stats: full
 executors:
   - { name: web, type: DelegatingExecutor }

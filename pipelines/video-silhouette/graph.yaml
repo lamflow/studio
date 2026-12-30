@@ -1,12 +1,12 @@
-# LMFlow Studio — Preset PPL: Video Hair Silhouette + Audio Passthrough (/studio/video-silhouette)
+# LamFlow Studio — Preset PPL: Video Hair Silhouette + Audio Passthrough (/studio/video-silhouette)
 # Dual-branch multimodal native graph: runs per-frame GPU human matting, guided hair
 # refinement, and silhouette compositing on the video branch while preserving the original
 # audio track via MediaMux (optional_audio: true) into a playable MP4.
 #
 # Start local/remote engine and auto-open Studio:
-#   lmflow studio --open
-# Or run directly via native lmflow CLI:
-#   lmflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4
+#   lamflow studio --open
+# Or run directly via native lamflow CLI:
+#   lamflow run pipelines/video-silhouette/graph.yaml -- input=clip.mp4 output=silhouette.mp4
 stats: full
 executors:
   - { name: io, type: ThreadPoolExecutor, num_threads: 2 }

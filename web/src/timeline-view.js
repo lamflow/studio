@@ -1,8 +1,8 @@
 /**
- * LMFlow Waterfall Timeline Profiler
+ * LamFlow Waterfall Timeline Profiler
  * Renders both:
- *   1. Local LMFlow DAG node execution spans (with parallel branch lanes + GPU/AI/CPU/Cache tags)
- *   2. Native `lmflow studio` Chrome Trace Event JSON (/v1/jobs/:id/trace)
+ *   1. Local LamFlow DAG node execution spans (with parallel branch lanes + GPU/AI/CPU/Cache tags)
+ *   2. Native `lamflow studio` Chrome Trace Event JSON (/v1/jobs/:id/trace)
  * Also exports valid Chrome Trace JSON openable in ui.perfetto.dev / chrome://tracing.
  */
 
@@ -22,7 +22,7 @@ function normalizeNativeTrace(rawTrace) {
     if (ev.ph === "X" && typeof ev.dur === "number" && ev.dur >= 0) {
       complete.push({
         name: String(ev.name || ev.cat || "span"),
-        cat: String(ev.cat || "lmflow"),
+        cat: String(ev.cat || "lamflow"),
         tid: ev.tid !== undefined ? String(ev.tid) : "main",
         tsUs: ev.ts,
         durUs: ev.dur,
@@ -40,7 +40,7 @@ function normalizeNativeTrace(rawTrace) {
         const startEv = arr.pop();
         complete.push({
           name: String(ev.name || startEv.name || "span"),
-          cat: String(ev.cat || startEv.cat || "lmflow"),
+          cat: String(ev.cat || startEv.cat || "lamflow"),
           tid: ev.tid !== undefined ? String(ev.tid) : "main",
           tsUs: startEv.ts,
           durUs: Math.max(0, ev.ts - startEv.ts),
@@ -164,7 +164,7 @@ export function buildChromeTraceFromLocal(spans, lang = "en") {
   const laneToTid = { main: 1, color: 2, ink: 3, ai: 4, cache: 5 };
   const traceEvents = (spans || []).map((s, idx) => ({
     name: lang === "en" ? (s.titleEn || s.title || s.id) : (s.title || s.id),
-    cat: `lmflow,${s.backend || "cpu"}`,
+    cat: `lamflow,${s.backend || "cpu"}`,
     ph: "X",
     pid: 1,
     tid: laneToTid[s.lane] || idx + 1,
@@ -179,7 +179,7 @@ export function buildChromeTraceFromLocal(spans, lang = "en") {
   }));
   return {
     displayTimeUnit: "ms",
-    metadata: { generator: "LMFlow Studio", format: "chrome-trace-v1" },
+    metadata: { generator: "LamFlow Studio", format: "chrome-trace-v1" },
     traceEvents,
   };
 }

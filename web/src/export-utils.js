@@ -115,7 +115,7 @@ export function buildExportCanvas({
   layout = "result",
   splitRatio = 0.5,
   watermark = false,
-  watermarkText = "LMFlow-AI",
+  watermarkText = "LamFlow",
   beforeLabel = "Before",
   afterLabel = "After",
   opaqueBackground = null,

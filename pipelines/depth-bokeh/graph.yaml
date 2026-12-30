@@ -1,7 +1,7 @@
-# LMFlow Studio Preset Pipeline: depth-bokeh (AI Monocular Depth-of-Field)
+# LamFlow Studio Preset Pipeline: depth-bokeh (AI Monocular Depth-of-Field)
 # Stage 1: StudioResizeNormalize (ImageNet mean/std, divisible by 14)
 # Stage 2: Depth Anything V2 Small (WebGPU / SIMD) -> raw disparity [1, 1, dh, dw]
-# Stage 3: LMFlow Postprocess Graph (percentile norm + GuidedFilter + 4-layer optical bokeh)
+# Stage 3: LamFlow Postprocess Graph (percentile norm + GuidedFilter + 4-layer optical bokeh)
 stats: full
 
 executors:

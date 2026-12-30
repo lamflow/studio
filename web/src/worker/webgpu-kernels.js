@@ -1,5 +1,5 @@
 /**
- * LMFlow Studio WebGPU Compute Shader Acceleration Engine
+ * LamFlow Studio WebGPU Compute Shader Acceleration Engine
  *
  * Accelerates the two highest-cost browser image pipelines with mathematically
  * aligned WGSL compute kernels, VRAM buffer pooling, source-image caching, and
@@ -12,14 +12,14 @@
  *        (matte, rgba) -> StudioMatteUpsample -> StudioGuidedRefine
  *                      -> StudioMatteCompose / StudioSilhouetteCompose -> (out, refined_alpha)
  *
- * Every kernel matches the reference Rust lmflow::Kernel math in
+ * Every kernel matches the reference Rust lamflow::Kernel math in
  * studio/crates/studio-wasm/src/{cartoon,matting}.rs and gracefully falls back
  * to the Rust WASM CPU executor when WebGPU hardware is absent or unavailable.
  */
 
 const UNIFORM_STRIDE = 256; // WebGPU minUniformBufferOffsetAlignment
 const UNIFORM_SLOTS = 28;
-const TIMESTAMP_CAPACITY = 16; // Up to 8 logical LMFlow nodes (start + end)
+const TIMESTAMP_CAPACITY = 16; // Up to 8 logical LamFlow nodes (start + end)
 
 const COMMON_WGSL = /* wgsl */ `
 fn unpack_rgba(p: u32) -> vec4<f32> {
@@ -1266,7 +1266,7 @@ fn depth_bokeh_compose(@builtin(global_invocation_id) gid: vec3<u32>) {
  */
 function createStudioPipeline(device, module, entryPoint, bindingKinds) {
   const bindGroupLayout = device.createBindGroupLayout({
-    label: `lmflow-studio-layout-${entryPoint}`,
+    label: `lamflow-studio-layout-${entryPoint}`,
     entries: bindingKinds.map((kind, binding) => ({
       binding,
       visibility: GPUShaderStage.COMPUTE,
@@ -1277,7 +1277,7 @@ function createStudioPipeline(device, module, entryPoint, bindingKinds) {
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
   return device.createComputePipeline({
-    label: `lmflow-studio-${entryPoint}`,
+    label: `lamflow-studio-${entryPoint}`,
     layout: pipelineLayout,
     compute: { module, entryPoint },
   });
@@ -1646,14 +1646,14 @@ export class WebGpuStudioEngine {
 
   _ensureColorPipeline() {
     if (this.colorPipe) return this.colorPipe;
-    const mod = this.device.createShaderModule({ label: "lmflow-studio-color", code: COLOR_WGSL });
+    const mod = this.device.createShaderModule({ label: "lamflow-studio-color", code: COLOR_WGSL });
     this.colorPipe = createStudioPipeline(this.device, mod, "color_grade", ["u", "ro", "rw"]);
     return this.colorPipe;
   }
 
   _ensureVideoPipeline() {
     if (this.videoPipe) return this.videoPipe;
-    const mod = this.device.createShaderModule({ label: "lmflow-studio-video", code: VIDEO_WGSL });
+    const mod = this.device.createShaderModule({ label: "lamflow-studio-video", code: VIDEO_WGSL });
     this.videoPipe = createStudioPipeline(this.device, mod, "video_stylize", ["u", "ro", "rw"]);
     return this.videoPipe;
   }
@@ -1665,7 +1665,7 @@ export class WebGpuStudioEngine {
     slab.reset();
     const uniform = slab.alloc(uniformSize, writer);
     slab.flush();
-    const enc = this.device.createCommandEncoder({ label: `lmflow-studio-${nodeName}` });
+    const enc = this.device.createCommandEncoder({ label: `lamflow-studio-${nodeName}` });
     this._dispatch2d(
       enc,
       pipe,
@@ -1772,7 +1772,7 @@ export class WebGpuStudioEngine {
 
   _ensurePreprocessPipeline() {
     if (this.preprocessPipe) return this.preprocessPipe;
-    const mod = this.device.createShaderModule({ label: "lmflow-studio-preprocess", code: PREPROCESS_WGSL });
+    const mod = this.device.createShaderModule({ label: "lamflow-studio-preprocess", code: PREPROCESS_WGSL });
     this.preprocessPipe = createStudioPipeline(this.device, mod, "resize_normalize", ["u", "ro", "rw"]);
     return this.preprocessPipe;
   }
@@ -1795,7 +1795,7 @@ export class WebGpuStudioEngine {
     this._uploadSourceRgba(pool, rgba, imageKey);
     const pipe = this._ensurePreprocessPipeline();
     const output = this.device.createBuffer({
-      label: "lmflow-ort-model-input",
+      label: "lamflow-ort-model-input",
       size: bytes,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
     });
@@ -1850,7 +1850,7 @@ export class WebGpuStudioEngine {
   _ensureCartoonPipelines() {
     if (this.cartoonPipes) return this.cartoonPipes;
     const d = this.device;
-    const mod = d.createShaderModule({ label: "lmflow-studio-cartoon", code: CARTOON_WGSL });
+    const mod = d.createShaderModule({ label: "lamflow-studio-cartoon", code: CARTOON_WGSL });
     const three = ["u", "ro", "rw"];
     const four = ["u", "ro", "ro", "rw"];
     const mk = (entryPoint, kinds = three) => createStudioPipeline(d, mod, entryPoint, kinds);
@@ -1870,7 +1870,7 @@ export class WebGpuStudioEngine {
   _ensureMattingPipelines() {
     if (this.mattingPipes) return this.mattingPipes;
     const d = this.device;
-    const mod = d.createShaderModule({ label: "lmflow-studio-matting", code: MATTING_WGSL });
+    const mod = d.createShaderModule({ label: "lamflow-studio-matting", code: MATTING_WGSL });
     const three = ["u", "ro", "rw"];
     const four = ["u", "ro", "ro", "rw"];
     const mk = (entryPoint, kinds = three) => createStudioPipeline(d, mod, entryPoint, kinds);
@@ -1893,7 +1893,7 @@ export class WebGpuStudioEngine {
   _ensureDepthPipelines() {
     if (this.depthPipes) return this.depthPipes;
     const d = this.device;
-    const mod = d.createShaderModule({ label: "lmflow-studio-depth", code: DEPTH_WGSL });
+    const mod = d.createShaderModule({ label: "lamflow-studio-depth", code: DEPTH_WGSL });
     const three = ["u", "ro", "rw"];
     const mk = (entryPoint, kinds = three) => createStudioPipeline(d, mod, entryPoint, kinds);
     this.depthPipes = {

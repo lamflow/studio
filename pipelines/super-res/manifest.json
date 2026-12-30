@@ -26,9 +26,9 @@
   "summaryEn": "Seamless overlap-tiled 2×/4× AI upscaling powered by ultra-compact 1.8 MB ClearReality & Real-ESRGAN models.",
   "heroTitle": "分块无缝 AI 画质超分辨率",
   "heroTitleEn": "Tiled Seamless AI Super-Resolution",
-  "heroDesc": "LMFlow 镜像边界分块预处理 + 轻量化 4× 超分网络 + 羽化无缝拼接 + 边缘微对比度增强。",
+  "heroDesc": "LamFlow 镜像边界分块预处理 + 轻量化 4× 超分网络 + 羽化无缝拼接 + 边缘微对比度增强。",
   "heroDescEn": "Mirror-padded tile extraction, ultra-fast 4× neural upscaling with feathered seam-free stitching, and micro-contrast restoration.",
-  "cliExample": "lmflow run pipelines/super-res/graph.yaml -- input=lowres.png scale=2 sharpen=0.25",
+  "cliExample": "lamflow run pipelines/super-res/graph.yaml -- input=lowres.png scale=2 sharpen=0.25",
   "defaults": {
     "model": "clear_reality_x4",
     "scale": 2,
@@ -115,7 +115,7 @@
         "title": "分块预处理",
         "titleEn": "Tile Extract",
         "kernel": "StudioSrTilePreprocess",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 16,
         "y": 50
       },
@@ -133,7 +133,7 @@
         "title": "超采样定标",
         "titleEn": "Scale Finish",
         "kernel": "StudioSrScaleFinish",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 382,
         "y": 50
       },
@@ -142,7 +142,7 @@
         "title": "微对比增强",
         "titleEn": "Detail Enhance",
         "kernel": "StudioDetailEnhance",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 564,
         "y": 50
       },
@@ -180,7 +180,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

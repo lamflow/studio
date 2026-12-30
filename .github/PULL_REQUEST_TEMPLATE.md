@@ -18,4 +18,4 @@ Describe the graph topology, kernels used, and expected visual or media output.
 
 ## Preview (optional)
 
-Attach a Before/After collage exported from LMFlow Studio or a screenshot of the DAG / Timeline Profiler.
+Attach a Before/After collage exported from LamFlow Studio or a screenshot of the DAG / Timeline Profiler.

@@ -1,12 +1,12 @@
-# LMFlow Studio — Preset PPL: Video Transcode + Audio Passthrough (/studio/video-transcode)
-# Dual-branch LMFlow graph: re-encodes the video track on the codec ThreadPoolExecutor
+# LamFlow Studio — Preset PPL: Video Transcode + Audio Passthrough (/studio/video-transcode)
+# Dual-branch LamFlow graph: re-encodes the video track on the codec ThreadPoolExecutor
 # while bypassing audio decoding directly into MediaMux (optional_audio: true) to output
 # a complete MP4 with preserved original audio (and graceful fallback for silent clips).
 #
 # Start local/remote engine with the official FFmpeg video plugin and auto-open Studio:
-#   LMFLOW_KERNEL_PATH=/path/to/video-plugin lmflow studio --open
-# Or run directly via native lmflow CLI:
-#   lmflow run pipelines/video-transcode/graph.yaml -- input=clip.mp4 output=transcoded.mp4
+#   LAMFLOW_KERNEL_PATH=/path/to/video-plugin lamflow studio --open
+# Or run directly via native lamflow CLI:
+#   lamflow run pipelines/video-transcode/graph.yaml -- input=clip.mp4 output=transcoded.mp4
 stats: full
 executors:
   - { name: io, type: ThreadPoolExecutor, num_threads: 2 }

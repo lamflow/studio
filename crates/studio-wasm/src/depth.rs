@@ -1,9 +1,9 @@
-//! Monocular Depth-of-Field (Depth Bokeh) LMFlow kernels:
+//! Monocular Depth-of-Field (Depth Bokeh) LamFlow kernels:
 //!   - StudioDepthNormalize: percentile normalize raw AI depth + bilinear upsample + GuidedFilter edge alignment
 //!   - StudioDepthBokeh: multi-layer Circle-of-Confusion optical bokeh + portrait pop + depth fog + tilt-shift
 
-use lmflow::packet::type_id;
-use lmflow::{Kernel, KernelContract, KernelCtx, Result};
+use lamflow::packet::type_id;
+use lamflow::{Kernel, KernelContract, KernelCtx, Result};
 
 use crate::buffer::{
     clamp_u8, make_gray, make_rgba, parse_hex_rgb, read_f32_tensor, read_gray, read_rgba,

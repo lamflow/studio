@@ -1,4 +1,4 @@
-# LMFlow Studio — Edge-Aware ASCII Art Hybrid Branch-and-Merge Graph (/studio/ascii-art)
+# LamFlow Studio — Edge-Aware ASCII Art Hybrid Branch-and-Merge Graph (/studio/ascii-art)
 # Runs two parallel Rust WASM branches (color smoothing + Sobel edge extraction)
 # and merges both ports into the lazy-loaded JS custom kernel AsciiArtRender.
 stats: full

@@ -4,20 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#07090e" />
-    <title>LMFlow Studio — LMFlow-AI</title>
+    <title>LamFlow Studio — Interactive Browser AI &amp; Media Pipelines</title>
     <meta
       name="description"
-      content="LMFlow Studio by LMFlow-AI — Interactive zero-upload image, webcam & video pipelines powered by LMFlow. Depth Bokeh, 4× AI Super-Resolution, Portrait Matting, Hair Silhouette, Cartoonize & Pixelate."
+      content="LamFlow Studio — Interactive zero-upload image, audio, webcam &amp; video pipelines powered by LamFlow Rust WebAssembly and ONNX Runtime Web. Depth Bokeh, 4× AI Super-Resolution, Portrait Matting, Hair Silhouette, Cartoonize &amp; Voice Changer."
     />
-    <meta property="og:title" content="LMFlow Studio — LMFlow-AI" />
+    <link rel="canonical" href="https://lamflow.github.io/studio/" />
+    <meta property="og:site_name" content="LamFlow Studio" />
+    <meta property="og:title" content="LamFlow Studio — Interactive Browser AI &amp; Media Pipelines" />
     <meta
       property="og:description"
-      content="Open a link, run a real LMFlow visual pipeline locally with zero uploads — Depth Bokeh, 4× AI Super-Resolution, Matting, Silhouette, Live Webcam & Native Video."
+      content="Open a link, run a real LamFlow visual &amp; audio pipeline locally with zero uploads — Depth Bokeh, 4× AI Super-Resolution, Matting, Silhouette, Voice Changer &amp; Video DAGs."
     />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:url" content="https://lamflow.github.io/studio/" />
+    <meta property="og:image" content="https://lamflow.github.io/studio/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="LamFlow Studio — Interactive Browser AI &amp; Media Pipelines" />
+    <meta
+      name="twitter:description"
+      content="Open a link, run a real LamFlow visual &amp; audio pipeline locally with zero uploads — Depth Bokeh, 4× AI Super-Resolution, Matting, Silhouette, Voice Changer &amp; Video DAGs."
+    />
+    <meta name="twitter:image" content="https://lamflow.github.io/studio/og-card.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/styles.css" />
+    <!--STUDIO_JSONLD-->
   </head>
   <body>
     <div class="ambient-glow ambient-1" aria-hidden="true"></div>
@@ -30,11 +43,11 @@
       <header class="topbar gallery-topbar">
         <a id="galleryBrandLink" class="brand" href="./">
           <span class="brand-mark" aria-hidden="true">
-            <img src="/favicon.svg" alt="LMFlow-AI" width="32" height="32" />
+            <img src="/favicon.svg" alt="LamFlow" width="32" height="32" />
           </span>
           <span class="brand-stack">
-            <span class="brand-name">LMFlow Studio</span>
-            <span class="brand-org">LMFlow-AI</span>
+            <span class="brand-name">LamFlow Studio</span>
+            <span class="brand-org">LamFlow</span>
           </span>
         </a>
 
@@ -65,9 +78,9 @@
       <main class="gallery-main">
         <section class="gallery-hero">
           <div class="hero-copy">
-            <h1 data-i18n="heroTitle">打开一个链接，直接运行一条 LMFlow 管线</h1>
+            <h1 data-i18n="heroTitle">打开一个链接，直接运行一条 LamFlow 管线</h1>
             <p data-i18n="heroDesc">
-              内置深度景深、AI 超分、抠像、发丝剪影、实时摄像头与本机视频管线。零上传纯本地运行，每条管线都对应真实可复用的 LMFlow Graph YAML 与时间线剖析。
+              内置深度景深、AI 超分、抠像、发丝剪影、实时摄像头与本机视频管线。零上传纯本地运行，每条管线都对应真实可复用的 LamFlow Graph YAML 与时间线剖析。
             </p>
           </div>
           <div class="hero-stats">
@@ -77,7 +90,7 @@
             </div>
             <div class="stat-chip">
               <strong id="statKernels" class="tone-sky">18</strong>
-              <span data-i18n="statKernelsLabel">LMFlow 算子</span>
+              <span data-i18n="statKernelsLabel">LamFlow 算子</span>
             </div>
             <div class="stat-chip">
               <strong class="tone-amber" data-i18n="statPrivacyVal">0 上传</strong>
@@ -90,10 +103,19 @@
       </main>
 
       <footer class="studio-footer">
-        <a href="https://github.com/lmflow-ai/lmflow" target="_blank" rel="noopener noreferrer" class="footer-brand">
+        <a href="https://github.com/lamflow/lamflow" target="_blank" rel="noopener noreferrer" class="footer-brand">
           <img src="/favicon.svg" alt="" width="18" height="18" />
-          <span>Powered by <strong>LMFlow-AI</strong> · <span data-i18n="footerNote">全链路基于 LMFlow 图调度引擎本地运行 · 无需上传文件</span></span>
+          <span>Powered by <strong>LamFlow</strong> · <span data-i18n="footerNote">全链路基于 LamFlow 图调度引擎本地运行 · 无需上传文件</span></span>
         </a>
+        <nav class="studio-footer-links" aria-label="LamFlow ecosystem links">
+          <a href="https://lamflow.github.io/">LamFlow Home</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://lamflow.github.io/lamflow/">Documentation</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/lamflow/lamflow" target="_blank" rel="noopener noreferrer">Engine Repo</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/lamflow/studio" target="_blank" rel="noopener noreferrer">Studio Source</a>
+        </nav>
       </footer>
     </div>
 
@@ -107,7 +129,7 @@
             <span aria-hidden="true">←</span>
             <span class="back-label" data-i18n="backLabel">全部 PPL</span>
           </a>
-          <h1 id="pplTitle" class="ppl-page-title">LMFlow Pipeline</h1>
+          <h1 id="pplTitle" class="ppl-page-title">LamFlow Pipeline</h1>
           <span id="pplRouteBadge" class="route-pill">/studio/silhouette</span>
         </div>
 
@@ -254,14 +276,14 @@
                 <div class="video-engine-info">
                   <span class="engine-status-dot" id="videoEngineDot"></span>
                   <div>
-                    <strong id="videoEngineTitle" data-i18n="videoEngineDisconnectedTitle">未连接本机 / 远程 LMFlow 引擎</strong>
-                    <p id="videoEngineSub" data-i18n-html="videoEngineDisconnectedSubHtml">在终端运行 <code>lmflow studio --open</code> 即可自动配对，直接上传视频并实时查看进度与成品。</p>
+                    <strong id="videoEngineTitle" data-i18n="videoEngineDisconnectedTitle">未连接本机 / 远程 LamFlow 引擎</strong>
+                    <p id="videoEngineSub" data-i18n-html="videoEngineDisconnectedSubHtml">在终端运行 <code>lamflow studio --open</code> 即可自动配对，直接上传视频并实时查看进度与成品。</p>
                     <div id="videoEngineReadiness" class="video-readiness-row hidden"></div>
                   </div>
                 </div>
                 <div class="video-engine-actions">
                   <button class="btn-primary-sm" id="openVideoEngineModalBtn" type="button" data-i18n="videoEngineConnectBtn">连接引擎</button>
-                  <button class="btn-outline-sm" id="copyStudioStartBtn" type="button" data-i18n="copyStudioCmdBtn">复制 lmflow studio --open</button>
+                  <button class="btn-outline-sm" id="copyStudioStartBtn" type="button" data-i18n="copyStudioCmdBtn">复制 lamflow studio --open</button>
                 </div>
               </div>
 
@@ -270,7 +292,7 @@
                 <div id="videoPlaceholder" class="video-placeholder">
                   <div class="video-icon-badge">▶</div>
                   <h3 data-i18n="videoDropTitle">拖入视频文件或点击选择（MP4 / MOV / WebM）</h3>
-                  <p data-i18n="videoDropDesc">选择视频后，点击右侧「运行视频管线」即可通过本机/远程 LMFlow 引擎直接处理并流式回放成品</p>
+                  <p data-i18n="videoDropDesc">选择视频后，点击右侧「运行视频管线」即可通过本机/远程 LamFlow 引擎直接处理并流式回放成品</p>
                   <div class="video-drop-actions">
                     <button class="btn-primary-sm" id="chooseVideoBtn" type="button" data-i18n="chooseVideoBtn">选择本地视频</button>
                     <button class="btn-outline-sm" id="copyVideoCliTopBtn" type="button" data-i18n="copyCliBtn">复制 CLI 命令</button>
@@ -312,7 +334,7 @@
 
               <div class="backend-cli-card">
                 <div class="backend-cli-head">
-                  <strong data-i18n="videoCliTitle">本机 / 远程 LMFlow CLI 执行命令</strong>
+                  <strong data-i18n="videoCliTitle">本机 / 远程 LamFlow CLI 执行命令</strong>
                   <button class="btn-ghost btn-xs" id="copyVideoCliBtn" type="button" data-i18n="copyBtn">复制</button>
                 </div>
                 <pre id="videoCliCode" class="cli-code"></pre>
@@ -362,7 +384,7 @@
               <div class="audio-waveform-wrap" id="audioWaveformWrap">
                 <canvas id="audioWaveformCanvas" width="760" height="236" aria-label="Dual waveform comparison"></canvas>
                 <div class="drop-overlay hidden" id="audioDropOverlay">
-                  <div class="drop-overlay-box" data-i18n="audioDropOverlayText">松开鼠标，立即通过 LMFlow 语音变声器处理音频</div>
+                  <div class="drop-overlay-box" data-i18n="audioDropOverlayText">松开鼠标，立即通过 LamFlow 语音变声器处理音频</div>
                 </div>
               </div>
 
@@ -426,7 +448,7 @@
                 <div class="av-rec-pill hidden" id="avCamRecPill">● REC 00:00.0</div>
                 <div class="av-export-pill hidden" id="avExportPill">⏳ 封装导出中 0%</div>
                 <div class="drop-overlay hidden" id="avDropOverlay">
-                  <div class="drop-overlay-box" data-i18n="avDropOverlayText">松开鼠标，载入视频或音频轨道到本地 LMFlow WASM 音视频双分支工作台</div>
+                  <div class="drop-overlay-box" data-i18n="avDropOverlayText">松开鼠标，载入视频或音频轨道到本地 LamFlow WASM 音视频双分支工作台</div>
                 </div>
               </div>
 
@@ -459,7 +481,7 @@
             </div>
 
             <div class="stage-footnote">
-              <span id="avFootnoteHint" data-i18n="avFootnoteHint">浏览器纯 WASM 本地执行 · 无需启动 lmflow studio · 支持拖入 MP4/WebM 视频或 WAV/MP3 配音并导出带声视频</span>
+              <span id="avFootnoteHint" data-i18n="avFootnoteHint">浏览器纯 WASM 本地执行 · 无需启动 lamflow studio · 支持拖入 MP4/WebM 视频或 WAV/MP3 配音并导出带声视频</span>
               <span id="avRunBadge" class="mono-dim"></span>
             </div>
           </div>
@@ -493,14 +515,14 @@
       <section class="inspector-drawer" id="inspectorDrawer">
         <div class="inspector-bar">
           <div class="inspector-left">
-            <strong class="inspector-title">LMFlow Pipeline Inspector</strong>
+            <strong class="inspector-title">LamFlow Pipeline Inspector</strong>
             <span id="inspectorYamlPath" class="inspector-path"></span>
           </div>
 
           <div class="inspector-tabs" role="tablist">
             <button class="insp-tab active" data-tab="dag" type="button" data-i18n="tabDag">算子拓扑 DAG</button>
             <button class="insp-tab" data-tab="timeline" type="button" data-i18n="tabTimeline">时间线剖析</button>
-            <button class="insp-tab" data-tab="yaml" type="button" data-i18n="tabYaml">LMFlow Graph YAML</button>
+            <button class="insp-tab" data-tab="yaml" type="button" data-i18n="tabYaml">LamFlow Graph YAML</button>
             <button class="insp-tab" data-tab="timing" type="button" data-i18n="tabTiming">节点耗时</button>
           </div>
 
@@ -515,7 +537,7 @@
             <div class="dag-layout">
               <div class="dag-svg-wrap" id="dagSvgContainer"></div>
               <div class="cli-side-card">
-                <div class="cli-side-title" data-i18n="videoCliTitle">本机 / 远程 LMFlow CLI 执行命令</div>
+                <div class="cli-side-title" data-i18n="videoCliTitle">本机 / 远程 LamFlow CLI 执行命令</div>
                 <pre id="inspectorCliCode" class="cli-mini"></pre>
                 <div class="cli-side-foot">
                   <button class="btn-ghost btn-xs" id="copyCliBtn" type="button" data-i18n="copyCliBtn">复制 CLI 命令</button>
@@ -554,7 +576,7 @@
             <div id="yamlCheckBanner" class="yaml-check-banner hidden"></div>
             <div id="yamlErrorBanner" class="yaml-error-banner hidden"></div>
             <pre id="yamlCode" class="yaml-code"></pre>
-            <textarea id="yamlEditor" class="yaml-editor hidden" spellcheck="false" autocomplete="off" aria-label="LMFlow Graph YAML Editor"></textarea>
+            <textarea id="yamlEditor" class="yaml-editor hidden" spellcheck="false" autocomplete="off" aria-label="LamFlow Graph YAML Editor"></textarea>
           </div>
 
           <div class="insp-panel hidden" id="tabTiming">
@@ -568,26 +590,29 @@
       <footer id="embedFooterBar" class="embed-footer-bar hidden">
         <div class="embed-footer-brand">
           <img src="/favicon.svg" alt="" width="16" height="16" />
-          <strong>LMFlow Studio</strong>
-          <span class="embed-footer-org">LMFlow-AI</span>
+          <strong>LamFlow Studio</strong>
+          <span class="embed-footer-org">LamFlow</span>
         </div>
         <a id="embedOpenFullBtn" class="embed-open-full" href="#" target="_blank" rel="noopener">
-          <span data-i18n="embedOpenFull">在 LMFlow Studio 完整打开 ↗</span>
+          <span data-i18n="embedOpenFull">在 LamFlow Studio 完整打开 ↗</span>
         </a>
       </footer>
     </div>
+
+    <!-- STATICALLY PRERENDERED PIPELINE OVERVIEW (BELOW 100dvh WORKBENCH, HIDDEN IN GALLERY & EMBED MODE) -->
+    <section id="pplSeoOverview" class="ppl-seo-overview hidden" aria-label="Pipeline overview"><!--PPL_SEO_OVERVIEW--></section>
 
     <!-- RUNTIME & MODEL CACHE MODAL -->
     <div id="runtimeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="runtimeModalTitle">
       <div class="modal-card modal-wide">
         <div class="modal-head">
-          <h3 id="runtimeModalTitle" data-i18n="modalTitle">LMFlow-AI 引擎与模型状态</h3>
+          <h3 id="runtimeModalTitle" data-i18n="modalTitle">LamFlow 引擎与模型状态</h3>
           <button class="btn-ghost btn-xs" id="closeRuntimeModalBtn" type="button">×</button>
         </div>
         <div class="modal-body">
           <div class="runtime-stat-grid">
             <div class="runtime-stat-box">
-              <span class="rt-label" data-i18n="modalLocalEngine">LMFlow-AI 引擎</span>
+              <span class="rt-label" data-i18n="modalLocalEngine">LamFlow 引擎</span>
               <strong id="rtCoreVersion"></strong>
             </div>
             <div class="runtime-stat-box">
@@ -603,12 +628,12 @@
 
           <div class="runtime-section remote-engine-card">
             <div class="runtime-section-head">
-              <strong data-i18n="modalRemoteTitle">本机 / 远程 LMFlow 引擎（用于视频与原生插件）</strong>
+              <strong data-i18n="modalRemoteTitle">本机 / 远程 LamFlow 引擎（用于视频与原生插件）</strong>
               <span id="rtRemoteStatusPill" class="cache-pill remote" data-i18n="modalStatusDisconnected">未连接</span>
             </div>
             <div class="remote-cmd-bar">
-              <code id="rtStudioCmdText">lmflow studio --open</code>
-              <button class="btn-ghost btn-xs" id="copyStudioCmdBtn" type="button" data-i18n="copyStudioCmdBtn">复制 lmflow studio --open</button>
+              <code id="rtStudioCmdText">lamflow studio --open</code>
+              <button class="btn-ghost btn-xs" id="copyStudioCmdBtn" type="button" data-i18n="copyStudioCmdBtn">复制 lamflow studio --open</button>
             </div>
             <div class="remote-form-grid">
               <div class="backend-endpoint-box">
@@ -653,7 +678,7 @@
 
           <div class="runtime-section">
             <div class="runtime-section-head">
-              <strong data-i18n="modalBuiltInKernels">当前加载的 LMFlow 算子</strong>
+              <strong data-i18n="modalBuiltInKernels">当前加载的 LamFlow 算子</strong>
               <span id="rtKernelCount" class="mono-dim">0</span>
             </div>
             <div id="rtKernelChips" class="kernel-chip-list"></div>
@@ -716,7 +741,7 @@
             <div class="ctrl-group">
               <label class="toggle-row">
                 <div class="toggle-meta">
-                  <strong data-i18n="exportWatermarkLabel">附加 LMFlow-AI 角标</strong>
+                  <strong data-i18n="exportWatermarkLabel">附加 LamFlow 角标</strong>
                   <span data-i18n="exportWatermarkHint">适合在社交媒体或 README 分享对比成果</span>
                 </div>
                 <input type="checkbox" id="exportWatermarkToggle" />
@@ -745,7 +770,7 @@
           </div>
 
           <div id="embedPanelIframe" class="embed-panel">
-            <p class="embed-desc" data-i18n="embedIframeDesc">可直接粘贴到文档、博客、Notion 或项目主页，零上传运行交互式 LMFlow 管线。</p>
+            <p class="embed-desc" data-i18n="embedIframeDesc">可直接粘贴到文档、博客、Notion 或项目主页，零上传运行交互式 LamFlow 管线。</p>
             <div class="embed-options-row">
               <div class="embed-height-chips" id="embedHeightChips">
                 <span class="mono-dim" data-i18n="embedHeightLabel">高度:</span>
@@ -766,7 +791,7 @@
           </div>
 
           <div id="embedPanelCli" class="embed-panel hidden">
-            <p class="embed-desc" data-i18n="embedCliDesc">将当前配置（含自定义 Playground YAML）导出为本机 lmflow CLI 复现命令，支持 Chrome Trace 与诊断 DOT。</p>
+            <p class="embed-desc" data-i18n="embedCliDesc">将当前配置（含自定义 Playground YAML）导出为本机 lamflow CLI 复现命令，支持 Chrome Trace 与诊断 DOT。</p>
             <pre id="embedCliCode" class="yaml-code embed-code"></pre>
             <div class="embed-actions-row">
               <button class="btn-primary-sm" id="copyEmbedCliBtn" type="button" data-i18n="embedCopyCli">复制完整 CLI 脚本</button>

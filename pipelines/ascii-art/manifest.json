@@ -3,8 +3,8 @@
   "order": 12,
   "featured": false,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "name": "边缘感知字符画",
   "nameEn": "Edge-Aware ASCII Art",
@@ -23,8 +23,8 @@
   "nodeCountLabelEn": "4-Node Hybrid DAG",
   "summary": "并行 Rust 保边平滑 + Sobel 轮廓提取支路，汇入懒加载 JS 算子 AsciiArtRender，按结构方向 (/ | \\ -) 与亮度实时渲染矩阵绿磷、琥珀 CRT 或真彩字符画。",
   "summaryEn": "Parallel Rust bilateral smoothing + Sobel edge branch merged into lazy-loaded JS kernel AsciiArtRender for edge-directional (/ | \\ -) Matrix, Amber CRT, True Color, or Paper ASCII art.",
-  "description": "展示双输入支路融合（2-input Branch & Merge）的 Rust + JS 混编 LMFlow 图：Rust 算子提取平滑色块与抗锯齿边缘掩码，按需懒加载的 JS 算子结合边缘梯度选择方向字符并渲染 5×7 点阵字形，零延迟支持实时摄像头。",
-  "descriptionEn": "Demonstrates a two-branch hybrid Rust + JS LMFlow DAG: compiled Rust kernels extract denoised tones and Sobel ink contours, then a lazy-loaded JS merge kernel selects directional edge glyphs and renders crisp 5×7 bitmap characters in real time.",
+  "description": "展示双输入支路融合（2-input Branch & Merge）的 Rust + JS 混编 LamFlow 图：Rust 算子提取平滑色块与抗锯齿边缘掩码，按需懒加载的 JS 算子结合边缘梯度选择方向字符并渲染 5×7 点阵字形，零延迟支持实时摄像头。",
+  "descriptionEn": "Demonstrates a two-branch hybrid Rust + JS LamFlow DAG: compiled Rust kernels extract denoised tones and Sobel ink contours, then a lazy-loaded JS merge kernel selects directional edge glyphs and renders crisp 5×7 bitmap characters in real time.",
   "tags": [
     "JS 自定义算子",
     "双支路融合",
@@ -134,7 +134,7 @@
         "kernel": "StudioEdgeSmooth",
         "x": 200,
         "y": 14,
-        "kind": "lmflow"
+        "kind": "lamflow"
       },
       {
         "id": "gray",
@@ -143,7 +143,7 @@
         "kernel": "StudioRgbaToGray",
         "x": 200,
         "y": 94,
-        "kind": "lmflow"
+        "kind": "lamflow"
       },
       {
         "id": "ink",
@@ -152,7 +152,7 @@
         "kernel": "StudioEdgeInk",
         "x": 384,
         "y": 94,
-        "kind": "lmflow"
+        "kind": "lamflow"
       },
       {
         "id": "ascii",

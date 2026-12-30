@@ -1,7 +1,7 @@
 /**
- * LMFlow Studio Lazy Stateful Streaming Audio Kernels — Voice Changer (/studio/voice-changer)
+ * LamFlow Studio Lazy Stateful Streaming Audio Kernels — Voice Changer (/studio/voice-changer)
  *
- * Pure-compute DSP kernels executing inside LMFlow's graph scheduler via StudioJsContext
+ * Pure-compute DSP kernels executing inside LamFlow's graph scheduler via StudioJsContext
  * (readAudio / emitAudio). Every kernel uses `create()` to retain persistent cross-chunk
  * DSP state (IIR biquad memories, noise-gate envelope, circular pitch delay line, ring-mod
  * phase accumulator, and Schroeder reverb delay lines) so both full clips and live 20ms

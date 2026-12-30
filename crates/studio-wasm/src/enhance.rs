@@ -1,11 +1,11 @@
-//! Adaptive routing & feedback-loop image kernels for LMFlow Studio.
+//! Adaptive routing & feedback-loop image kernels for LamFlow Studio.
 //!
-//! Showcases first-class LMFlow graph primitives:
+//! Showcases first-class LamFlow graph primitives:
 //!   - Packet metadata + native `type: route` conditional branching
 //!   - `input_policy: { type: immediate }` branch joining
 //!   - Native `back_edges` cyclic temporal / iterative feedback loops
 
-use lmflow::{Error, Kernel, KernelCtx, Result};
+use lamflow::{Error, Kernel, KernelCtx, Result};
 
 use crate::buffer::{make_rgba, read_rgba};
 
@@ -77,7 +77,7 @@ fn apply_hue_matrix(r: f32, g: f32, b: f32, m: &[[f32; 3]; 3]) -> (f32, f32, f32
     )
 }
 
-/// 1. Analyze global image telemetry and attach LMFlow Packet metadata without copying pixels.
+/// 1. Analyze global image telemetry and attach LamFlow Packet metadata without copying pixels.
 #[derive(Default)]
 pub struct StudioImageAnalyze;
 

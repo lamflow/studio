@@ -1,5 +1,5 @@
-# LMFlow Studio — Native Cyclic Feedback Loop (/studio/feedback-echo)
-# Demonstrates LMFlow first-class back_edges cyclic state feedback.
+# LamFlow Studio — Native Cyclic Feedback Loop (/studio/feedback-echo)
+# Demonstrates LamFlow first-class back_edges cyclic state feedback.
 stats: full
 executors:
   - { name: web, type: DelegatingExecutor }

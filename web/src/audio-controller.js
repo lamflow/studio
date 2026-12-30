@@ -1,5 +1,5 @@
 /**
- * LMFlow Studio Audio Controller
+ * LamFlow Studio Audio Controller
  *
  * Manages:
  * 1. Web Audio A/B playback (seamless original vs transformed track switching + seeking + looping)
@@ -12,7 +12,7 @@
 import { STUDIO_AUDIO_SR } from "./audio-utils.js";
 
 const LIVE_WORKLET_SOURCE = `
-class LmflowLiveVoiceProcessor extends AudioWorkletProcessor {
+class LamflowLiveVoiceProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const opts = (options && options.processorOptions) || {};
@@ -110,7 +110,7 @@ class LmflowLiveVoiceProcessor extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("lmflow-live-voice-processor", LmflowLiveVoiceProcessor);
+registerProcessor("lamflow-live-voice-processor", LamflowLiveVoiceProcessor);
 `;
 
 function concatFloat32Chunks(chunks, maxSamples = Infinity) {
@@ -349,7 +349,7 @@ export class StudioAudioController {
     await ctx.audioWorklet.addModule(url);
 
     const chunkSize = ctx.sampleRate >= 44100 ? 1024 : 512;
-    const node = new AudioWorkletNode(ctx, "lmflow-live-voice-processor", {
+    const node = new AudioWorkletNode(ctx, "lamflow-live-voice-processor", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
