@@ -58,6 +58,37 @@ function escapeHtmlAttr(str) {
     .replace(/>/g, "&gt;");
 }
 
+function escapeXml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function writeSitemap(outDir, baseUrl, pipelines) {
+  const origin = "https://lmflow-ai.github.io";
+  const absoluteBase = /^https?:\/\//.test(baseUrl)
+    ? baseUrl
+    : `${origin}${baseUrl.startsWith("/") ? "" : "/"}${baseUrl}`;
+  const siteBase = absoluteBase.endsWith("/") ? absoluteBase : `${absoluteBase}/`;
+  const urls = [
+    siteBase,
+    ...pipelines.map((ppl) => `${siteBase}${encodeURIComponent(ppl.slug)}/`),
+  ];
+  const entries = [...new Set(urls)]
+    .map((url) => `  <url>\n    <loc>${escapeXml(url)}</loc>\n  </url>`)
+    .join("\n");
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${entries}
+</urlset>
+`;
+  fs.writeFileSync(resolve(outDir, "sitemap.xml"), sitemap, "utf8");
+  console.log(`[studio-routes] wrote sitemap.xml with ${urls.length} URLs under ${siteBase}`);
+}
+
 function injectPplMeta(html, ppl) {
   const title = ppl.nameEn
     ? `${ppl.nameEn} (${ppl.name}) — LMFlow Studio · LMFlow-AI`
@@ -148,6 +179,7 @@ function studioPresetRoutesPlugin() {
         fs.mkdirSync(slugDir, { recursive: true });
         fs.writeFileSync(resolve(slugDir, "index.html"), injectPplMeta(baseHtml, ppl), "utf8");
       }
+      writeSitemap(outDir, baseUrl, pipelines);
 
       // GitHub Pages fallback for unknown / deep links
       fs.writeFileSync(resolve(outDir, "404.html"), baseHtml, "utf8");

@@ -67,6 +67,11 @@ jobs:
           STUDIO_BASE: /${{ github.event.repository.name }}/
         run: npm run build
 
+      - name: Validate sitemap
+        run: |
+          test -f dist/sitemap.xml
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('dist/sitemap.xml')"
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
