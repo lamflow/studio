@@ -1,14 +1,14 @@
 //! Dynamic JavaScript kernel registration for per-pipeline `pipelines/<slug>/kernels.mjs`.
 //!
-//! Bridges lazy-loaded JS kernels directly into `lmflow::Graph` via `KernelVTable`, allowing
+//! Bridges lazy-loaded JS kernels directly into `lamflow::Graph` via `KernelVTable`, allowing
 //! custom JS kernels to interoperate seamlessly with compiled Rust kernels, `type: route`
 //! metadata branching, `back_edges` cyclic loops, microsecond `node_stats`, and `DotView`.
 //!
 //! Safety guarantees:
 //! - `StudioJsContext` wraps a raw `*mut Context` inside `Rc<Cell<*mut Context>>` cleared
-//!   unconditionally by a RAII drop guard before the callback returns to `lmflow`.
+//!   unconditionally by a RAII drop guard before the callback returns to `lamflow`.
 //! - JS exceptions thrown inside callbacks are caught, recorded via `context.set_error`, and
-//!   translated into `LMFLOW_ERR_KERNEL` rather than unwinding across FFI.
+//!   translated into `LAMFLOW_ERR_KERNEL` rather than unwinding across FFI.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -16,11 +16,11 @@ use std::ffi::{c_char, c_void, CStr};
 use std::rc::Rc;
 
 use js_sys::{Array, Float32Array, Function, Object, Reflect, Uint8Array, JSON};
-use lmflow::context::Context;
-use lmflow::kernel::{KernelLanguage, KernelVTable};
-use lmflow::metadata::MetadataValue;
-use lmflow::status::code;
-use lmflow::Packet;
+use lamflow::context::Context;
+use lamflow::kernel::{KernelLanguage, KernelVTable};
+use lamflow::metadata::MetadataValue;
+use lamflow::status::code;
+use lamflow::Packet;
 use wasm_bindgen::prelude::*;
 
 use crate::buffer::{
@@ -574,7 +574,7 @@ const JS_KERNEL_VTABLE: KernelVTable = KernelVTable {
     destroy: Some(js_kernel_destroy),
 };
 
-/// Register (or hot-replace) a JavaScript kernel inside the global `lmflow` registry.
+/// Register (or hot-replace) a JavaScript kernel inside the global `lamflow` registry.
 ///
 /// Built-in Rust kernels are registered first and cannot be shadowed by JS kernels.
 /// `factory` must be a zero-arg function returning `{ process(ctx), initialize?(ctx), ... }`.
@@ -601,7 +601,7 @@ pub fn register_js_kernel(name: &str, factory: Function) -> Result<(), JsValue> 
 
     let leaked_name = Box::into_raw(Box::new(name.to_string()));
     let result = unsafe {
-        lmflow::kernel::register_kernel(
+        lamflow::kernel::register_kernel(
             name,
             JS_KERNEL_VTABLE,
             leaked_name as *mut c_void,
@@ -626,11 +626,11 @@ pub fn list_js_kernels() -> String {
     serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string())
 }
 
-/// Return all currently registered LMFlow kernel names (Rust + JS) as a JSON string array.
+/// Return all currently registered LamFlow kernel names (Rust + JS) as a JSON string array.
 #[wasm_bindgen]
 pub fn list_registered_kernels() -> String {
     crate::register_all_kernels();
-    let names = lmflow::kernel::registered_names();
+    let names = lamflow::kernel::registered_names();
     serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string())
 }
 

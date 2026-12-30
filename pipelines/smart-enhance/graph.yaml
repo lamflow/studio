@@ -1,4 +1,4 @@
-# LMFlow Studio — Adaptive Conditional-Route Enhancement (/studio/smart-enhance)
+# LamFlow Studio — Adaptive Conditional-Route Enhancement (/studio/smart-enhance)
 # Demonstrates native type: route, Packet metadata predicates, and input_policy: immediate.
 stats: full
 executors:

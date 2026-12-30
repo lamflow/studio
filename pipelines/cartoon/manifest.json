@@ -26,9 +26,9 @@
   "summaryEn": "Branch-and-merge DAG combining edge-preserving bilateral cel shading with parallel Sobel ink contours.",
   "heroTitle": "双分支 DAG 赛璐璐卡通化",
   "heroTitleEn": "Dual-Branch Cel Cartoon Pipeline",
-  "heroDesc": "上路保边平滑与色阶海报化，下路灰度 Sobel 墨线提取，末端由 LMFlow 双路汇合。",
-  "heroDescEn": "Upper branch smooths and posterizes cel shading while the lower branch extracts Sobel ink lines, merged inside one LMFlow DAG.",
-  "cliExample": "lmflow run pipelines/cartoon/graph.yaml -- input=photo.png levels=6 edge_threshold=28",
+  "heroDesc": "上路保边平滑与色阶海报化，下路灰度 Sobel 墨线提取，末端由 LamFlow 双路汇合。",
+  "heroDescEn": "Upper branch smooths and posterizes cel shading while the lower branch extracts Sobel ink lines, merged inside one LamFlow DAG.",
+  "cliExample": "lamflow run pipelines/cartoon/graph.yaml -- input=photo.png levels=6 edge_threshold=28",
   "defaults": {
     "smooth_radius": 3,
     "levels": 6,
@@ -132,7 +132,7 @@
         "title": "保边平滑",
         "titleEn": "Edge Smooth",
         "kernel": "StudioEdgeSmooth",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 162,
         "y": 10
       },
@@ -141,7 +141,7 @@
         "title": "赛璐璐色阶",
         "titleEn": "Cel Posterize",
         "kernel": "StudioCelPosterize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 344,
         "y": 10
       },
@@ -150,7 +150,7 @@
         "title": "灰度提取",
         "titleEn": "Luma Extract",
         "kernel": "StudioRgbaToGray",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 162,
         "y": 90
       },
@@ -159,7 +159,7 @@
         "title": "Sobel 墨线",
         "titleEn": "Sobel Ink",
         "kernel": "StudioEdgeInk",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 344,
         "y": 90
       },
@@ -168,7 +168,7 @@
         "title": "双路汇合",
         "titleEn": "DAG Merge",
         "kernel": "StudioCartoonMerge",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 530,
         "y": 50
       },
@@ -221,7 +221,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

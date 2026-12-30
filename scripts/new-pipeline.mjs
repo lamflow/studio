@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * LMFlow Studio Community Pipeline Scaffolder
+ * LamFlow Studio Community Pipeline Scaffolder
  * Usage:
  *   npm run new:ppl -- <slug> [--category image|video|audio] [--browser|--runtime wasm|backend] [--with-js-kernel] [--author Name] [--github handle]
  */
@@ -126,11 +126,11 @@ if (isNativeVideo) {
     defaultRuntime: "backend",
     nodeCountLabel: "4 节点视频管线",
     nodeCountLabelEn: "4-Node Video Graph",
-    summary: "自定义本地视频处理管线，配对 lmflow studio 后即可在浏览器上传视频并查看实时进度与 Trace。",
+    summary: "自定义本地视频处理管线，配对 lamflow studio 后即可在浏览器上传视频并查看实时进度与 Trace。",
     summaryEn:
-      "Custom native video pipeline powered by lmflow studio with browser upload, SSE logs, and Chrome Trace profiling.",
+      "Custom native video pipeline powered by lamflow studio with browser upload, SSE logs, and Chrome Trace profiling.",
     description: "编辑 graph.yaml 配置任意本机 C++/Rust 算子插件。",
-    descriptionEn: "Edit graph.yaml to compose any native C++/Rust LMFlow video plugins.",
+    descriptionEn: "Edit graph.yaml to compose any native C++/Rust LamFlow video plugins.",
     tags: ["视频管线", "社区 PPL"],
     tagsEn: ["Video", "Community"],
     accent: "#10b981",
@@ -153,8 +153,8 @@ if (isNativeVideo) {
       summaryEn: "VideoFileRead → VideoDecode → VideoEncode → VideoFileWrite",
       nodes: [
         { id: "read", title: "读取视频", titleEn: "Video Read", kernel: "VideoFileRead", x: 16, y: 42, kind: "io" },
-        { id: "decode", title: "视频解码", titleEn: "Decode", kernel: "VideoDecode", x: 204, y: 42, kind: "lmflow" },
-        { id: "encode", title: "视频编码", titleEn: "Encode", kernel: "VideoEncode", x: 392, y: 42, kind: "lmflow" },
+        { id: "decode", title: "视频解码", titleEn: "Decode", kernel: "VideoDecode", x: 204, y: 42, kind: "lamflow" },
+        { id: "encode", title: "视频编码", titleEn: "Encode", kernel: "VideoEncode", x: 392, y: 42, kind: "lamflow" },
         { id: "write", title: "写出 MP4", titleEn: "Video Write", kernel: "VideoFileWrite", x: 580, y: 42, kind: "io" },
       ],
       edges: [
@@ -269,7 +269,7 @@ if (isNativeVideo) {
     },
   };
   graphYaml = [
-    "# LMFlow Studio — Browser Video + Audio Pipeline (/studio/" + args.slug + ")",
+    "# LamFlow Studio — Browser Video + Audio Pipeline (/studio/" + args.slug + ")",
     "stats: full",
     "executors:",
     "  - { name: video_wasm, type: DelegatingExecutor }",
@@ -301,7 +301,7 @@ if (isNativeVideo) {
   ].join("\n");
   starterKernelsMjs = [
     "/**",
-    " * Lazy-loaded browser Video + Audio custom LMFlow JS kernels for /studio/" + args.slug + ".",
+    " * Lazy-loaded browser Video + Audio custom LamFlow JS kernels for /studio/" + args.slug + ".",
     " * Code-split automatically by Vite and executed inside the Studio Web Worker.",
     " */",
     "export const kernels = {",
@@ -386,8 +386,8 @@ if (isNativeVideo) {
       summaryEn: "Video → StudioAutoTone → StudioFilmGrade → Browser MP4 Mux (Audio Passthrough)",
       nodes: [
         { id: "v_in", title: "视频帧解码", titleEn: "Video Frame", kernel: "VideoCanvas", x: 16, y: 42, kind: "io" },
-        { id: "tone", title: "自动影调", titleEn: "Auto Tone", kernel: "StudioAutoTone", x: 204, y: 42, kind: "lmflow" },
-        { id: "grade", title: "电影调色", titleEn: "Film Grade", kernel: "StudioFilmGrade", x: 392, y: 42, kind: "lmflow" },
+        { id: "tone", title: "自动影调", titleEn: "Auto Tone", kernel: "StudioAutoTone", x: 204, y: 42, kind: "lamflow" },
+        { id: "grade", title: "电影调色", titleEn: "Film Grade", kernel: "StudioFilmGrade", x: 392, y: 42, kind: "lamflow" },
         { id: "mux", title: "有声 MP4 合成", titleEn: "MP4/WebM Mux", kernel: "MediaRecorder", x: 580, y: 42, kind: "io" },
       ],
       edges: [
@@ -398,7 +398,7 @@ if (isNativeVideo) {
     },
   };
   graphYaml = [
-    "# LMFlow Studio — Pure-Rust Browser Video Pipeline (/studio/" + args.slug + ")",
+    "# LamFlow Studio — Pure-Rust Browser Video Pipeline (/studio/" + args.slug + ")",
     "# Audio track passes through untouched; add an audio branch to process audio in WASM too.",
     "stats: full",
     "executors:",
@@ -477,7 +477,7 @@ if (isNativeVideo) {
     },
   };
   graphYaml = [
-    "# LMFlow Studio — Streaming Audio Pipeline (/studio/" + args.slug + ")",
+    "# LamFlow Studio — Streaming Audio Pipeline (/studio/" + args.slug + ")",
     "stats: full",
     "executors:",
     "  - { name: web, type: DelegatingExecutor }",
@@ -546,7 +546,7 @@ if (isNativeVideo) {
     nodeCountLabelEn: "2-Node Hybrid Graph",
     summary: "社区自定义 JS 算子管线 — 按需懒加载 kernels.mjs，与内置 Rust WASM 算子原生混跑。",
     summaryEn:
-      "Community pipeline with a lazy-loaded JS custom kernel (kernels.mjs) running natively inside lmflow::Graph.",
+      "Community pipeline with a lazy-loaded JS custom kernel (kernels.mjs) running natively inside lamflow::Graph.",
     description: "修改 pipelines/" + args.slug + "/kernels.mjs 与 graph.yaml 实现你的专属像素算子。",
     descriptionEn: "Edit pipelines/" + args.slug + "/kernels.mjs and graph.yaml to build your custom image kernel.",
     tags: ["JS 自定义算子", "社区 PPL"],
@@ -566,7 +566,7 @@ if (isNativeVideo) {
       summaryEn: "Image In → StudioEdgeSmooth (Rust) → " + jsKernelName + " (JS) → Out",
       nodes: [
         { id: "in", title: "输入图像", titleEn: "Image In", kernel: "rgba", x: 16, y: 42, kind: "io" },
-        { id: "smooth", title: "保边平滑", titleEn: "Edge Smooth", kernel: "StudioEdgeSmooth", x: 204, y: 42, kind: "lmflow" },
+        { id: "smooth", title: "保边平滑", titleEn: "Edge Smooth", kernel: "StudioEdgeSmooth", x: 204, y: 42, kind: "lamflow" },
         { id: "custom", title: titleCase, titleEn: titleCase, kernel: jsKernelName, x: 392, y: 42, kind: "js" },
         { id: "out", title: "输出预览", titleEn: "RGBA Out", kernel: "out", x: 580, y: 42, kind: "io" },
       ],
@@ -578,7 +578,7 @@ if (isNativeVideo) {
     },
   };
   graphYaml = [
-    "# LMFlow Studio — " + titleCase + " (/studio/" + args.slug + ")",
+    "# LamFlow Studio — " + titleCase + " (/studio/" + args.slug + ")",
     "stats: full",
     "executors:",
     "  - { name: web, type: DelegatingExecutor }",
@@ -608,8 +608,8 @@ if (isNativeVideo) {
   ].join("\n");
   starterKernelsMjs = [
     "/**",
-    " * Lazy-loaded custom LMFlow JS kernel for /studio/" + args.slug + ".",
-    " * Code-split automatically by Vite and registered into `lmflow::Graph` inside the Web Worker.",
+    " * Lazy-loaded custom LamFlow JS kernel for /studio/" + args.slug + ".",
+    " * Code-split automatically by Vite and registered into `lamflow::Graph` inside the Web Worker.",
     " */",
     "export const kernels = {",
     "  " + jsKernelName + "(ctx) {",
@@ -655,8 +655,8 @@ if (isNativeVideo) {
     defaultRuntime: "wasm",
     nodeCountLabel: "2 节点纯图管线",
     nodeCountLabelEn: "2-Node Pure Graph",
-    summary: "社区自定义图像滤镜管线 — 组合 LMFlow 算子，在浏览器本地零延迟实时运行。",
-    summaryEn: "Community image pipeline — composes built-in LMFlow kernels running locally in the browser.",
+    summary: "社区自定义图像滤镜管线 — 组合 LamFlow 算子，在浏览器本地零延迟实时运行。",
+    summaryEn: "Community image pipeline — composes built-in LamFlow kernels running locally in the browser.",
     description: "基于 StudioFilmGrade 与 StudioDetailEnhance 的 starter 模板，可直接修改 graph.yaml 组合任意算子。",
     descriptionEn:
       "Starter template combining StudioFilmGrade and StudioDetailEnhance. Customize graph.yaml to chain any Studio kernels.",
@@ -678,8 +678,8 @@ if (isNativeVideo) {
       summaryEn: "Image In → StudioFilmGrade → StudioDetailEnhance → Out",
       nodes: [
         { id: "in", title: "输入图像", titleEn: "Image In", kernel: "rgba", x: 16, y: 42, kind: "io" },
-        { id: "grade", title: "电影调色", titleEn: "Film Grade", kernel: "StudioFilmGrade", x: 204, y: 42, kind: "lmflow" },
-        { id: "detail", title: "细节增强", titleEn: "Detail Enhance", kernel: "StudioDetailEnhance", x: 392, y: 42, kind: "lmflow" },
+        { id: "grade", title: "电影调色", titleEn: "Film Grade", kernel: "StudioFilmGrade", x: 204, y: 42, kind: "lamflow" },
+        { id: "detail", title: "细节增强", titleEn: "Detail Enhance", kernel: "StudioDetailEnhance", x: 392, y: 42, kind: "lamflow" },
         { id: "out", title: "输出预览", titleEn: "RGBA Out", kernel: "out", x: 580, y: 42, kind: "io" },
       ],
       edges: [
@@ -690,7 +690,7 @@ if (isNativeVideo) {
     },
   };
   graphYaml = [
-    "# LMFlow Studio — " + titleCase + " (/studio/" + args.slug + ")",
+    "# LamFlow Studio — " + titleCase + " (/studio/" + args.slug + ")",
     "stats: full",
     "executors:",
     "  - { name: web, type: DelegatingExecutor }",

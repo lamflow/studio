@@ -28,7 +28,7 @@
   "heroTitleEn": "Retro Pixel Art Pipeline",
   "heroDesc": "支持 Game Boy / PICO-8 / 赛博霓虹色板、Bayer 4×4 抖动与像素网格线。",
   "heroDescEn": "Includes adaptive Median-Cut & Game Boy / PICO-8 / Cyberpunk palettes, ordered Bayer 4×4 dithering, and crisp grid overlay.",
-  "cliExample": "lmflow run pipelines/pixelate/graph.yaml -- input=photo.png block_size=8 palette=pico8",
+  "cliExample": "lamflow run pipelines/pixelate/graph.yaml -- input=photo.png block_size=8 palette=pico8",
   "defaults": {
     "block_size": 8,
     "palette": "adaptive",
@@ -135,7 +135,7 @@
         "title": "网格下采样",
         "titleEn": "Downsample",
         "kernel": "StudioDownsample",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 174,
         "y": 50
       },
@@ -144,7 +144,7 @@
         "title": "色板量化+抖动",
         "titleEn": "Palette Quantize",
         "kernel": "StudioPaletteQuantize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 358,
         "y": 50
       },
@@ -153,7 +153,7 @@
         "title": "最近邻放大",
         "titleEn": "Nearest Upscale",
         "kernel": "StudioNearestUpscale",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 544,
         "y": 50
       },
@@ -191,7 +191,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

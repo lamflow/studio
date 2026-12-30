@@ -28,9 +28,9 @@
   "summaryEn": "Soft-alpha artistic silhouettes with zero hard binarization — preserves fine hair wisps on gallery backdrops.",
   "heroTitle": "发丝级 AI 艺术剪影",
   "heroTitleEn": "Hair-Level Artistic Silhouette",
-  "heroDesc": "源自 LMFlow human_silhouette 示例：复用上游抠像 + GuidedFilter 精修子图，保留细腻发丝过渡。",
-  "heroDescEn": "Inspired by LMFlow's human_silhouette reference graph: shares the upstream matting & GuidedFilter subgraph and swaps only the terminal composer.",
-  "cliExample": "lmflow run pipelines/silhouette/graph.yaml -- input=portrait.jpg bg_preset=sunset refine_radius=4",
+  "heroDesc": "源自 LamFlow human_silhouette 示例：复用上游抠像 + GuidedFilter 精修子图，保留细腻发丝过渡。",
+  "heroDescEn": "Inspired by LamFlow's human_silhouette reference graph: shares the upstream matting & GuidedFilter subgraph and swaps only the terminal composer.",
+  "cliExample": "lamflow run pipelines/silhouette/graph.yaml -- input=portrait.jpg bg_preset=sunset refine_radius=4",
   "defaults": {
     "model": "modnet_q8",
     "fg_color": "#090b10",
@@ -127,7 +127,7 @@
         "title": "尺寸归一化",
         "titleEn": "Resize & Norm",
         "kernel": "ResizeNormalize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 16,
         "y": 50
       },
@@ -145,7 +145,7 @@
         "title": "软 Alpha 上采样",
         "titleEn": "Matte Upsample",
         "kernel": "StudioMatteUpsample",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 374,
         "y": 50
       },
@@ -154,7 +154,7 @@
         "title": "发丝引导滤波",
         "titleEn": "Guided Refine",
         "kernel": "StudioGuidedRefine",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 548,
         "y": 50
       },
@@ -163,7 +163,7 @@
         "title": "剪影合成",
         "titleEn": "Silhouette",
         "kernel": "StudioSilhouetteCompose",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 718,
         "y": 50
       }
@@ -192,7 +192,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

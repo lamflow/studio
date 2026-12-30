@@ -1,5 +1,5 @@
 /**
- * LMFlow Studio — Interactive YAML Playground, Dynamic DAG Parser,
+ * LamFlow Studio — Interactive YAML Playground, Dynamic DAG Parser,
  * Shareable #yaml= URL Codec, and Embed / CLI Snippet Builders.
  */
 
@@ -27,7 +27,7 @@ export const PLAYGROUND_PRESETS = [
     labelZh: "动漫 + 像素混搭",
     labelEn: "Cartoon -> Pixel Hybrid",
     yaml: [
-      "# Custom LMFlow Hybrid DAG: Cartoon Cel + Retro PICO-8 Pixelation",
+      "# Custom LamFlow Hybrid DAG: Cartoon Cel + Retro PICO-8 Pixelation",
       "stats: full",
       "executors:",
       "  - { name: web, type: DelegatingExecutor }",
@@ -71,7 +71,7 @@ export const PLAYGROUND_PRESETS = [
     labelZh: "电影调色 + 漫画线稿",
     labelEn: "Film Grade + Comic Ink",
     yaml: [
-      "# Custom LMFlow Branch & Merge: Filmic Grade + Bold Ink Contours",
+      "# Custom LamFlow Branch & Merge: Filmic Grade + Bold Ink Contours",
       "stats: full",
       "executors:",
       "  - { name: web, type: DelegatingExecutor }",
@@ -108,7 +108,7 @@ export const PLAYGROUND_PRESETS = [
     labelZh: "条件路由：暗图像素 / 亮图电影",
     labelEn: "Route: Dark->Pixel / Bright->Film",
     yaml: [
-      "# Custom LMFlow Conditional Route: Dark images -> Cyberpunk Pixelate, Bright -> Film Grade",
+      "# Custom LamFlow Conditional Route: Dark images -> Cyberpunk Pixelate, Bright -> Film Grade",
       "stats: full",
       "executors:",
       "  - { name: web, type: DelegatingExecutor }",
@@ -167,7 +167,7 @@ export const PLAYGROUND_PRESETS = [
     labelZh: "对比拉伸 + 锐化",
     labelEn: "Auto-Tone + Crisp Detail",
     yaml: [
-      "# Custom LMFlow Linear Pipeline: Auto-Tone Stretch -> Detail Sharpen",
+      "# Custom LamFlow Linear Pipeline: Auto-Tone Stretch -> Detail Sharpen",
       "stats: full",
       "executors:",
       "  - { name: web, type: DelegatingExecutor }",
@@ -403,7 +403,7 @@ export function buildIframeSnippet(pageUrl, { height = 620, hideControls = false
     `  style="border: 0; border-radius: 14px; overflow: hidden; background: #070b14;"`,
     `  allow="camera; clipboard-read; clipboard-write"`,
     `  loading="lazy"`,
-    `  title="LMFlow Studio Pipeline"`,
+    `  title="LamFlow Studio Pipeline"`,
     "></iframe>",
   ].join("\n");
 }
@@ -419,22 +419,22 @@ export function buildCliRunSnippet(slug, yamlText, category = "image") {
     ? `./${safeSlug}-out.wav`
     : `./${safeSlug}-out.png`;
   return [
-    "# 1. Save this LMFlow pipeline graph",
+    "# 1. Save this LamFlow pipeline graph",
     `cat << 'EOF' > ${safeSlug}.yaml`,
     String(yamlText || "").trim(),
     "EOF",
     "",
     "# 2. Validate topology & port contracts",
-    `lmflow check-config ${safeSlug}.yaml --json`,
+    `lamflow check-config ${safeSlug}.yaml --json`,
     "",
     "# 3. Execute with Chrome Trace, diagnostic DOT & Prometheus metrics",
-    `lmflow run ${safeSlug}.yaml \\`,
+    `lamflow run ${safeSlug}.yaml \\`,
     `  --trace ${safeSlug}-trace.json \\`,
     `  --diag-dot ${safeSlug}.dot \\`,
     `  --metrics-out ${safeSlug}-metrics.prom \\`,
     `  -- input=${inFile} output=${outFile}`,
     "",
-    "# Tip: Pair your local lmflow engine directly with this web UI:",
-    "# lmflow studio --open",
+    "# Tip: Pair your local lamflow engine directly with this web UI:",
+    "# lamflow studio --open",
   ].join("\n");
 }

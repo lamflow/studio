@@ -1,4 +1,4 @@
-//! Shared AI Matting & Hair-Level Silhouette LMFlow kernels.
+//! Shared AI Matting & Hair-Level Silhouette LamFlow kernels.
 //!
 //! Stage 1 (Preprocess graph):
 //!   rgba -> StudioResizeNormalize -> NCHW F32 tensor [1, 3, model_h, model_w]
@@ -12,8 +12,8 @@
 //!   Matting tail:    (rgba, refined) -> StudioMatteCompose      -> out
 //!   Silhouette tail: (refined)       -> StudioSilhouetteCompose -> out
 
-use lmflow::packet::type_id;
-use lmflow::{Kernel, KernelContract, KernelCtx, Result};
+use lamflow::packet::type_id;
+use lamflow::{Kernel, KernelContract, KernelCtx, Result};
 
 use crate::buffer::{
     clamp_u8, make_f32_tensor, make_gray, make_rgba, parse_hex_rgb, read_f32_tensor, read_gray,
@@ -363,7 +363,7 @@ impl Kernel for StudioMatteUpsample {
 }
 
 /// Hair-preserving Guided Filter + subtle Gaussian feathering (exact Rust port of
-/// `lmflow/examples/python/human_silhouette/human_silhouette.py` `MaskRefineKernel`).
+/// `lamflow/examples/python/human_silhouette/human_silhouette.py` `MaskRefineKernel`).
 ///
 /// Input 0: `rgba` (full-resolution RGB guide `[H, W, 4]`)
 /// Input 1: `alpha` (soft U8 matte `[H, W]`)

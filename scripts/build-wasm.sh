@@ -7,7 +7,7 @@ cd "$ROOT"
 export PATH="${HOME}/.cargo/bin:${PATH}"
 
 WASM_TARGET="wasm32-unknown-unknown"
-WASM_BIN="target/${WASM_TARGET}/release/lmflow_studio_wasm.wasm"
+WASM_BIN="target/${WASM_TARGET}/release/lamflow_studio_wasm.wasm"
 OUT_WEB="web/src/wasm-pkg"
 
 find_tool() {
@@ -49,7 +49,7 @@ RUSTFLAGS="$BUILD_RUSTFLAGS" cargo build --manifest-path crates/studio-wasm/Carg
 
 mkdir -p "$OUT_WEB"
 echo "[studio-wasm] Generating web ESM bindings -> $OUT_WEB"
-"$WASM_BINDGEN" --target web --out-dir "$OUT_WEB" --out-name lmflow_studio_wasm "$WASM_BIN"
+"$WASM_BINDGEN" --target web --out-dir "$OUT_WEB" --out-name lamflow_studio_wasm "$WASM_BIN"
 
 if [[ -n "$WASM_OPT" && "${STUDIO_SKIP_OPT:-0}" != "1" ]]; then
   OPT_ARGS=(
@@ -63,9 +63,9 @@ if [[ -n "$WASM_OPT" && "${STUDIO_SKIP_OPT:-0}" != "1" ]]; then
     OPT_ARGS+=(--enable-simd)
   fi
   echo "[studio-wasm] Running wasm-opt ${OPT_ARGS[0]} (simd=$WASM_SIMD_ENABLED)..."
-  "$WASM_OPT" "${OPT_ARGS[@]}"     "$OUT_WEB/lmflow_studio_wasm_bg.wasm"     -o "$OUT_WEB/lmflow_studio_wasm_bg.wasm"
+  "$WASM_OPT" "${OPT_ARGS[@]}"     "$OUT_WEB/lamflow_studio_wasm_bg.wasm"     -o "$OUT_WEB/lamflow_studio_wasm_bg.wasm"
 fi
 
-RAW_SIZE="$(wc -c < "$OUT_WEB/lmflow_studio_wasm_bg.wasm")"
-GZIP_SIZE="$(gzip -c "$OUT_WEB/lmflow_studio_wasm_bg.wasm" | wc -c)"
-echo "[studio-wasm] Built $OUT_WEB/lmflow_studio_wasm_bg.wasm: ${RAW_SIZE} bytes raw, ${GZIP_SIZE} bytes gzipped"
+RAW_SIZE="$(wc -c < "$OUT_WEB/lamflow_studio_wasm_bg.wasm")"
+GZIP_SIZE="$(gzip -c "$OUT_WEB/lamflow_studio_wasm_bg.wasm" | wc -c)"
+echo "[studio-wasm] Built $OUT_WEB/lamflow_studio_wasm_bg.wasm: ${RAW_SIZE} bytes raw, ${GZIP_SIZE} bytes gzipped"

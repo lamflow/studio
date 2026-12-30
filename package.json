@@ -1,9 +1,9 @@
 {
-  "name": "lmflow-studio",
+  "name": "lamflow-studio",
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "LMFlow Studio — Preset LMFlow Rust WASM + ONNX Runtime Web pipelines on GitHub Pages.",
+  "description": "LamFlow Studio — Preset LamFlow Rust WASM + ONNX Runtime Web pipelines on GitHub Pages.",
   "scripts": {
     "predev": "node scripts/sync-ort.mjs",
     "dev": "vite",

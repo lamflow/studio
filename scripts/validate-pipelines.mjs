@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * LMFlow Studio Pipeline Validator
+ * LamFlow Studio Pipeline Validator
  * Checks every pipelines/<slug>/{manifest.json, graph.yaml, [kernels.mjs]} against the
  * Studio schema, DAG referential integrity, YAML placeholder bindings, custom JS kernels,
  * and known browser kernels.
@@ -70,7 +70,7 @@ const VALID_CATEGORIES = new Set(["image", "video", "audio"]);
 const VALID_RUNTIMES = new Set(["wasm", "backend"]);
 const VALID_TONES = new Set(["indigo", "sky", "cyan", "emerald", "amber"]);
 const VALID_CONTROL_TYPES = new Set(["range", "chips", "swatches", "toggle", "model", "bg_image"]);
-const VALID_NODE_KINDS = new Set(["io", "lmflow", "onnx", "route", "kernel", "js"]);
+const VALID_NODE_KINDS = new Set(["io", "lamflow", "onnx", "route", "kernel", "js"]);
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GITHUB_HANDLE_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
 const KERNEL_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
@@ -887,7 +887,7 @@ export function validatePipelinesDir(pipelinesDir = defaultPipelinesDir) {
 
     if (manifest.defaultRuntime === "wasm") {
       if (/^name\s*:/m.test(yamlText)) {
-        fail(slugDir, "graph.yaml must not declare top-level name: (not a valid LMFlow GraphConfig field).");
+        fail(slugDir, "graph.yaml must not declare top-level name: (not a valid LamFlow GraphConfig field).");
       }
       for (const m of yamlText.matchAll(/^\s*kernel:\s*([A-Za-z0-9_]+)\s*$/gm)) {
         const kname = m[1];

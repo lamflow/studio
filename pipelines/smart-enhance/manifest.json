@@ -11,8 +11,8 @@
   "featured": false,
   "supportsWebcam": false,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "runtimeBadge": "动态路由",
   "runtimeBadgeEn": "Dynamic Route",
@@ -26,13 +26,13 @@
   "nodeCountLabelEn": "6 Nodes · Route DAG",
   "supportsMaskView": false,
   "defaultSample": "cyberpunk",
-  "summary": "LMFlow 原生条件路由节点按画面亮度与对比度自动选路：暗光提亮 / 对比拉伸 / 电影调色，未命中分支零开销跳过。",
-  "summaryEn": "Native LMFlow conditional type: route node inspects luminance & contrast metadata to dispatch Low-Light, Auto-Tone, or Film Grade, skipping unmatched branches.",
+  "summary": "LamFlow 原生条件路由节点按画面亮度与对比度自动选路：暗光提亮 / 对比拉伸 / 电影调色，未命中分支零开销跳过。",
+  "summaryEn": "Native LamFlow conditional type: route node inspects luminance & contrast metadata to dispatch Low-Light, Auto-Tone, or Film Grade, skipping unmatched branches.",
   "heroTitle": "条件路由自适应图像增强",
   "heroTitleEn": "Conditional-Route Adaptive Enhancement",
   "heroDesc": "分析节点零拷贝附加 Packet Metadata，原生 type: route 节点动态派发到最佳增强支路并由 immediate 策略即时汇聚。",
   "heroDescEn": "Telemetry node attaches Packet metadata zero-copy; native type: route dispatches the optimal enhancement branch and merges via immediate policy.",
-  "cliExample": "lmflow run pipelines/smart-enhance/graph.yaml -- input=photo.png dark_threshold=0.20 contrast_threshold=0.18 strength=0.85",
+  "cliExample": "lamflow run pipelines/smart-enhance/graph.yaml -- input=photo.png dark_threshold=0.20 contrast_threshold=0.18 strength=0.85",
   "defaults": {
     "dark_threshold": 0.2,
     "contrast_threshold": 0.18,

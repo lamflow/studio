@@ -1,11 +1,11 @@
-# Contributing a Pipeline to LMFlow Studio
+# Contributing a Pipeline to LamFlow Studio
 
-Welcome! LMFlow Studio is designed so anyone can contribute a new shareable dataflow pipeline in **under 3 minutes** under `pipelines/<slug>/`.
+Welcome! LamFlow Studio is designed so anyone can contribute a new shareable dataflow pipeline in **under 3 minutes** under `pipelines/<slug>/`.
 
 Once merged, GitHub Actions automatically builds and publishes your pipeline as a first-class route at:
 
 ```text
-https://lmflow-ai.github.io/studio/<your-slug>
+https://lamflow.github.io/studio/<your-slug>
 ```
 
 ---
@@ -15,8 +15,8 @@ https://lmflow-ai.github.io/studio/<your-slug>
 | Tier | When to Use | Files in `pipelines/<slug>/` | Bundle / Build Impact |
 | --- | --- | --- | --- |
 | **1. Pure YAML Composition** | Composing the 25 built-in Rust WASM / WebGPU / ONNX kernels | `manifest.json`, `graph.yaml` | 0 extra bytes, no Rust needed |
-| **2. Per-Pipeline Lazy JS Kernel** *(Recommended for custom filters)* | Writing your own pixel/dataflow kernel in pure JS/TS | `manifest.json`, `graph.yaml`, **`kernels.mjs`** | Auto code-split by Vite — **0 KB** loaded on other pages; runs natively inside `lmflow::Graph`! |
-| **3. Core Rust Kernel / Native Plugin** | Heavy multi-pipeline compute or native C++/FFmpeg/CUDA video ops | Rust kernel in `crates/studio-wasm/src/` (shared) or local `lmflow studio` plugin (external) | Shared WASM binary or zero-footprint native CLI |
+| **2. Per-Pipeline Lazy JS Kernel** *(Recommended for custom filters)* | Writing your own pixel/dataflow kernel in pure JS/TS | `manifest.json`, `graph.yaml`, **`kernels.mjs`** | Auto code-split by Vite — **0 KB** loaded on other pages; runs natively inside `lamflow::Graph`! |
+| **3. Core Rust Kernel / Native Plugin** | Heavy multi-pipeline compute or native C++/FFmpeg/CUDA video ops | Rust kernel in `crates/studio-wasm/src/` (shared) or local `lamflow studio` plugin (external) | Shared WASM binary or zero-footprint native CLI |
 
 ---
 
@@ -40,7 +40,7 @@ npm run new:ppl -- video-dub-fx --category video --with-js-kernel --author "Your
 # Option E: Streaming browser audio pipeline (mic recording + real-time AudioWorklet + WAV export)
 npm run new:ppl -- audio-warmth --category audio --author "Your Name" --github your-handle
 
-# Option F: Native video pipeline (runs via local `lmflow studio` CLI)
+# Option F: Native video pipeline (runs via local `lamflow studio` CLI)
 npm run new:ppl -- video-lut --category video --author "Your Name" --github your-handle
 ```
 
@@ -51,7 +51,7 @@ npm run new:ppl -- video-lut --category video --author "Your Name" --github your
 
 This creates:
 - `pipelines/<slug>/manifest.json` — Bilingual title/description, author attribution, UI controls, defaults, and DAG layout
-- `pipelines/<slug>/graph.yaml` — Real LMFlow Graph YAML with `{{param}}` bindings
+- `pipelines/<slug>/graph.yaml` — Real LamFlow Graph YAML with `{{param}}` bindings
 - `pipelines/<slug>/kernels.mjs` *(when `--with-js-kernel` is passed)* — Custom JS kernels lazy-loaded only when `/studio/<slug>` runs
 
 ### 2. Write your `graph.yaml` (and optional `kernels.mjs`)
@@ -120,7 +120,7 @@ Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
 
 ## 中文贡献指南
 
-想给 LMFlow Studio 新增一个可直链分享的预置算子管线（PPL），只需 3 步：
+想给 LamFlow Studio 新增一个可直链分享的预置算子管线（PPL），只需 3 步：
 
 1. **脚手架一键生成**：
    ```bash
@@ -141,7 +141,7 @@ Every PR automatically runs `.github/workflows/validate-pr.yml`, which verifies:
    ```
 2. **编写 `graph.yaml` 与可选的 `kernels.mjs`**：
    - 支持直接复用 25 个内置 Rust WASM 算子，或在同一张图里与你的自定义 JS 算子原生混跑（参考 `pipelines/risograph-duotone/`）。
-   - `kernels.mjs` 会由 Vite 自动独立拆包，仅访问 `/studio/<slug>` 时在 Web Worker 内按需懒加载并注册进真实 `lmflow::Graph` 调度引擎，对其他页面零体积影响。
+   - `kernels.mjs` 会由 Vite 自动独立拆包，仅访问 `/studio/<slug>` 时在 Web Worker 内按需懒加载并注册进真实 `lamflow::Graph` 调度引擎，对其他页面零体积影响。
    - **执行与准入边界说明（非安全沙箱）**：Web Worker 仅提供线程隔离与 DOM 隔离，**不是安全边界**，也不天然禁止网络请求；`npm run validate:ppls` 的静态 AST 校验是代码准入策略（确保 CI 不执行 PR 中不可信的 JS），**不等同于运行时沙箱**；不应将 Worker 描述或视为可安全执行任意不可信 JS 的环境，所有 `kernels.mjs` 合入前仍必须经过维护者代码审查。
    - 也可直接在网页底部 **YAML 演练场** 里实时编辑调试。
 3. **本地校验并提 PR**：

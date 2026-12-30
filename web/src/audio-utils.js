@@ -1,5 +1,5 @@
 /**
- * LMFlow Studio Audio Utilities
+ * LamFlow Studio Audio Utilities
  * - Pure-JS RIFF/WAVE PCM-16 encoder
  * - Browser AudioContext file decoder + mono resampler
  * - Procedural offline formant-synthesized voice samples (zero external downloads)
@@ -349,7 +349,7 @@ export function formatAudioTime(sec) {
 }
 
 /**
- * Draw dual-lane comparison waveform (top = original voice, bottom = transformed LMFlow output)
+ * Draw dual-lane comparison waveform (top = original voice, bottom = transformed LamFlow output)
  * with interactive playhead or live streaming scrolling peaks.
  */
 export function drawDualWaveform(
@@ -363,7 +363,7 @@ export function drawDualWaveform(
     liveMode = false,
     recording = false,
     origLabel = "ORIGINAL",
-    procLabel = "LMFLOW OUTPUT",
+    procLabel = "LAMFLOW OUTPUT",
   } = {}
 ) {
   if (!canvas) return;
@@ -435,7 +435,7 @@ export function drawDualWaveform(
 
     ctx.fillStyle = recording ? "#fda4af" : "#a5b4fc";
     ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(recording ? "● LIVE MIC INPUT" : "● LIVE LMFLOW STREAMING OUTPUT", padX + 2, 20);
+    ctx.fillText(recording ? "● LIVE MIC INPUT" : "● LIVE LAMFLOW STREAMING OUTPUT", padX + 2, 20);
     ctx.restore();
     return;
   }

@@ -1,5 +1,5 @@
 /**
- * Lightweight interactive SVG DAG visualizer for LMFlow pipelines.
+ * Lightweight interactive SVG DAG visualizer for LamFlow pipelines.
  * Supports standard forward DAG edges, cyclic back_edges loops, route nodes, and skipped-branch highlighting.
  */
 

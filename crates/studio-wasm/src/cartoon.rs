@@ -1,10 +1,10 @@
-//! Cartoonization branch-and-merge LMFlow DAG kernels:
+//! Cartoonization branch-and-merge LamFlow DAG kernels:
 //!
 //!   rgba --+--> StudioEdgeSmooth --> StudioCelPosterize --+--> StudioCartoonMerge --> out
 //!          +--> StudioRgbaToGray --> StudioEdgeInk -------+
 
-use lmflow::packet::type_id;
-use lmflow::{Kernel, KernelContract, KernelCtx, Result};
+use lamflow::packet::type_id;
+use lamflow::{Kernel, KernelContract, KernelCtx, Result};
 
 use crate::buffer::{clamp_u8, make_gray, make_rgba, parse_hex_rgb, read_gray, read_rgba};
 
@@ -358,7 +358,7 @@ impl Kernel for StudioEdgeInk {
     }
 }
 
-/// Two-input LMFlow merge kernel: blends cel-shaded color (port 0) with ink edges (port 1).
+/// Two-input LamFlow merge kernel: blends cel-shaded color (port 0) with ink edges (port 1).
 #[derive(Default)]
 pub struct StudioCartoonMerge {
     ink_opacity: f32,

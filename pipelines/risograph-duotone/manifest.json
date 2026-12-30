@@ -3,8 +3,8 @@
   "order": 11,
   "featured": false,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "name": "双色网点印刷",
   "nameEn": "Risograph Duotone",
@@ -23,8 +23,8 @@
   "nodeCountLabelEn": "2-Node Hybrid Graph",
   "summary": "Rust 保边平滑 + 按需懒加载 JS 自定义算子（pipelines/risograph-duotone/kernels.mjs），实时生成复古 Risograph 双色网点印刷海报。",
   "summaryEn": "Hybrid Rust bilateral smoothing + lazy-loaded per-pipeline JS kernel (kernels.mjs) rendering authentic two-ink Risograph halftone prints.",
-  "description": "示例展示社区自定义 JS 算子如何与内置 Rust WASM 算子在同一个 LMFlow 算子图中零缝混跑：仅访问本页时按需加载 3 KB 的 kernels.mjs，支持错版移位与纸张颗粒。",
-  "descriptionEn": "Reference template showing a community JS kernel running natively inside lmflow::Graph alongside a built-in Rust WASM kernel — code-split and lazy-loaded only on this route.",
+  "description": "示例展示社区自定义 JS 算子如何与内置 Rust WASM 算子在同一个 LamFlow 算子图中零缝混跑：仅访问本页时按需加载 3 KB 的 kernels.mjs，支持错版移位与纸张颗粒。",
+  "descriptionEn": "Reference template showing a community JS kernel running natively inside lamflow::Graph alongside a built-in Rust WASM kernel — code-split and lazy-loaded only on this route.",
   "tags": [
     "JS 自定义算子",
     "双色印刷",
@@ -139,7 +139,7 @@
         "kernel": "StudioEdgeSmooth",
         "x": 204,
         "y": 42,
-        "kind": "lmflow"
+        "kind": "lamflow"
       },
       {
         "id": "risograph",

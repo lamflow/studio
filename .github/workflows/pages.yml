@@ -1,4 +1,4 @@
-name: Deploy LMFlow Studio to GitHub Pages
+name: Deploy LamFlow Studio to GitHub Pages
 
 on:
   push:
@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Rust (wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
@@ -56,10 +58,10 @@ jobs:
       - name: Validate pipeline manifests, YAML bindings & static JS kernel ASTs
         run: npm run validate:ppls && npm run test:validate && npm run test:models
 
-      - name: Run Rust LMFlow graph unit tests
+      - name: Run Rust LamFlow graph unit tests
         run: cargo test
 
-      - name: Compile Rust LMFlow Studio kernels to WASM
+      - name: Compile Rust LamFlow Studio kernels to WASM
         run: bash scripts/build-wasm.sh
 
       - name: Build Vite static site with direct PPL routes
@@ -67,10 +69,41 @@ jobs:
           STUDIO_BASE: /${{ github.event.repository.name }}/
         run: npm run build
 
-      - name: Validate sitemap
+      - name: Validate sitemap and SEO metadata
         run: |
           test -f dist/sitemap.xml
-          python3 -c "import xml.etree.ElementTree as ET; ET.parse('dist/sitemap.xml')"
+          test -f dist/og-card.png
+          python3 - <<'PY'
+          import json, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = ET.parse('dist/sitemap.xml').getroot()
+          ns = {'sm': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
+          urls = root.findall('sm:url', ns)
+          assert len(urls) >= 15, f'expected >=15 sitemap urls, got {len(urls)}'
+          for u in urls:
+              loc = u.findtext('sm:loc', default='', namespaces=ns)
+              lm = u.findtext('sm:lastmod', default='', namespaces=ns)
+              assert loc.startswith('https://lamflow.github.io/studio/'), loc
+              assert re.match(r'^\d{4}-\d{2}-\d{2}$', lm), f'bad lastmod {lm}'
+
+          home = Path('dist/index.html').read_text(encoding='utf-8')
+          assert 'rel="canonical" href="https://lamflow.github.io/studio/"' in home
+          assert 'og-card.png' in home
+          assert 'ppl-static-card' in home
+          assert len(re.findall(r'<h1\b', home)) == 1, 'home must have exactly 1 h1'
+          ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', home, re.S)
+          assert ld and json.loads(ld.group(1))
+
+          cartoon = Path('dist/cartoon/index.html').read_text(encoding='utf-8')
+          assert 'rel="canonical" href="https://lamflow.github.io/studio/cartoon/"' in cartoon
+          assert 'data-slug="cartoon"' in cartoon
+          assert 'Cartoonize PPL' in cartoon
+          assert len(re.findall(r'<h1\b', cartoon)) == 1, 'preset must have exactly 1 h1'
+          ld2 = re.search(r'<script type="application/ld\+json">(.*?)</script>', cartoon, re.S)
+          assert ld2 and json.loads(ld2.group(1))
+          print(f'Studio SEO validation OK: {len(urls)} sitemap URLs verified')
+          PY
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

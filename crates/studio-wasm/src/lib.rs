@@ -1,7 +1,7 @@
-//! LMFlow Studio WASM Runtime — Pure-Rust `lmflow::Kernel` suite + LMFlow dataflow scheduler.
+//! LamFlow Studio WASM Runtime — Pure-Rust `lamflow::Kernel` suite + LamFlow dataflow scheduler.
 //!
 //! Compiles into a single standalone `.wasm` module with zero COOP/COEP or SharedArrayBuffer
-//! requirements, executing real LMFlow YAML graphs via `DelegatingExecutor`.
+//! requirements, executing real LamFlow YAML graphs via `DelegatingExecutor`.
 
 mod buffer;
 mod cartoon;
@@ -20,12 +20,12 @@ use std::collections::HashMap;
 use std::sync::Once;
 
 use js_sys::{Float32Array, Object, Reflect, Uint8Array};
-use lmflow::config::{ExecutorConfig, GraphConfig};
-use lmflow::{register_kernel, DotView, Error, Graph, Timestamp};
+use lamflow::config::{ExecutorConfig, GraphConfig};
+use lamflow::{register_kernel, DotView, Error, Graph, Timestamp};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-use lmflow::metadata::MetadataValue;
+use lamflow::metadata::MetadataValue;
 
 use crate::buffer::{
     audio_sample_rate, make_audio_pcm, make_f32_tensor, make_rgba, read_audio_pcm, read_f32_tensor,
@@ -36,7 +36,7 @@ const AUTO_DELEGATING_EXECUTOR: &str = "__studio_delegating";
 
 static REGISTER_ONCE: Once = Once::new();
 
-/// Register all built-in LMFlow Studio Rust kernels into the global LMFlow registry (idempotent).
+/// Register all built-in LamFlow Studio Rust kernels into the global LamFlow registry (idempotent).
 pub fn register_all_kernels() {
     REGISTER_ONCE.call_once(|| {
         let _ = register_kernel::<pixelate::StudioDownsample>("StudioDownsample");
@@ -72,7 +72,7 @@ pub fn register_all_kernels() {
     });
 }
 
-fn prepare_wasm_config(yaml: &str) -> lmflow::Result<GraphConfig> {
+fn prepare_wasm_config(yaml: &str) -> lamflow::Result<GraphConfig> {
     let mut cfg = GraphConfig::from_yaml(yaml)?;
     let mut exec_types: HashMap<String, String> = HashMap::new();
     for exec in &cfg.executors {
@@ -135,7 +135,7 @@ struct GraphTelemetry {
 fn collect_telemetry_with_meta(
     graph: &Graph,
     steps: usize,
-    meta: Option<&lmflow::Metadata>,
+    meta: Option<&lamflow::Metadata>,
 ) -> GraphTelemetry {
     let mut stats = Vec::with_capacity(graph.node_count());
     for i in 0..graph.node_count() {
@@ -185,7 +185,7 @@ fn run_rgba_graph_inner(
     rgba: &[u8],
     width: usize,
     height: usize,
-) -> lmflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -215,7 +215,7 @@ fn run_feedback_graph_inner(
     width: usize,
     height: usize,
     iterations: usize,
-) -> lmflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -255,7 +255,7 @@ fn run_preprocess_graph_inner(
     rgba: &[u8],
     width: usize,
     height: usize,
-) -> lmflow::Result<(Vec<f32>, [usize; 4], GraphTelemetry)> {
+) -> lamflow::Result<(Vec<f32>, [usize; 4], GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -287,7 +287,7 @@ fn run_postprocess_graph_inner(
     matte: &[f32],
     matte_w: usize,
     matte_h: usize,
-) -> lmflow::Result<(Vec<u8>, Option<Vec<u8>>, usize, usize, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<u8>, Option<Vec<u8>>, usize, usize, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -330,7 +330,7 @@ fn run_postprocess_with_bg_graph_inner(
     bg_rgba: &[u8],
     bg_w: usize,
     bg_h: usize,
-) -> lmflow::Result<(Vec<u8>, Option<Vec<u8>>, usize, usize, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<u8>, Option<Vec<u8>>, usize, usize, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -371,7 +371,7 @@ fn run_dual_rgba_graph_inner(
     rgba_b: &[u8],
     wb: usize,
     hb: usize,
-) -> lmflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<u8>, usize, usize, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -403,7 +403,7 @@ fn run_audio_graph_inner(
     channels: usize,
     samples: usize,
     sample_rate: u32,
-) -> lmflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
+) -> lamflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
     register_all_kernels();
     let cfg = prepare_wasm_config(yaml)?;
     let graph = Graph::from_config(cfg)?;
@@ -434,20 +434,20 @@ fn map_err(err: Error) -> JsValue {
     js_sys::Error::new(&err.to_string()).into()
 }
 
-/// Initialize LMFlow Studio kernels and return runtime metadata as JSON.
+/// Initialize LamFlow Studio kernels and return runtime metadata as JSON.
 #[wasm_bindgen]
 pub fn init_studio() -> String {
     register_all_kernels();
-    let kernels = lmflow::kernel::registered_names();
+    let kernels = lamflow::kernel::registered_names();
     serde_json::json!({
         "studioVersion": env!("CARGO_PKG_VERSION"),
-        "lmflowAbiVersion": lmflow::ffi::lmflow_abi_version(),
+        "lamflowAbiVersion": lamflow::ffi::lamflow_abi_version(),
         "kernels": kernels,
     })
     .to_string()
 }
 
-/// Execute an RGBA -> RGBA LMFlow YAML graph (Pixelate, Cartoonize, or custom graph).
+/// Execute an RGBA -> RGBA LamFlow YAML graph (Pixelate, Cartoonize, or custom graph).
 #[wasm_bindgen]
 pub fn run_rgba_graph(
     yaml: &str,
@@ -495,7 +495,7 @@ pub fn run_rgba_graph(
     Ok(res.into())
 }
 
-/// Execute a cyclic `back_edges` LMFlow YAML graph over N iterative ticks.
+/// Execute a cyclic `back_edges` LamFlow YAML graph over N iterative ticks.
 #[wasm_bindgen]
 pub fn run_feedback_graph(
     yaml: &str,
@@ -550,11 +550,11 @@ pub fn run_feedback_graph(
     Ok(res.into())
 }
 
-/// Stateful live-stream session holding a running LMFlow Graph with native `back_edges`.
+/// Stateful live-stream session holding a running LamFlow Graph with native `back_edges`.
 #[wasm_bindgen]
 pub struct FeedbackGraphSession {
     graph: Graph,
-    poller: lmflow::Poller,
+    poller: lamflow::Poller,
     tick: i64,
 }
 
@@ -639,7 +639,7 @@ impl FeedbackGraphSession {
     }
 }
 
-/// Execute the Stage 1 AI matting preprocess LMFlow YAML graph (RGBA8 -> NCHW F32).
+/// Execute the Stage 1 AI matting preprocess LamFlow YAML graph (RGBA8 -> NCHW F32).
 #[wasm_bindgen]
 pub fn run_preprocess_graph(
     yaml: &str,
@@ -676,7 +676,7 @@ pub fn run_preprocess_graph(
     Ok(res.into())
 }
 
-/// Execute the Stage 3 AI matting / hair-level silhouette postprocess LMFlow YAML graph.
+/// Execute the Stage 3 AI matting / hair-level silhouette postprocess LamFlow YAML graph.
 #[wasm_bindgen]
 pub fn run_postprocess_graph(
     yaml: &str,
@@ -789,7 +789,7 @@ pub fn run_postprocess_with_bg_graph(
     Ok(res.into())
 }
 
-/// Execute a dual-RGBA LMFlow YAML graph (Super-Resolution scale finish + detail enhancement).
+/// Execute a dual-RGBA LamFlow YAML graph (Super-Resolution scale finish + detail enhancement).
 #[wasm_bindgen]
 pub fn run_dual_rgba_graph(
     yaml: &str,
@@ -838,7 +838,7 @@ pub fn run_dual_rgba_graph(
     Ok(res.into())
 }
 
-/// Execute an Audio PCM -> Audio PCM LMFlow YAML graph (Voice Changer or custom audio DSP graph).
+/// Execute an Audio PCM -> Audio PCM LamFlow YAML graph (Voice Changer or custom audio DSP graph).
 #[wasm_bindgen]
 pub fn run_audio_graph(
     yaml: &str,
@@ -897,19 +897,19 @@ pub fn run_audio_graph(
     Ok(res.into())
 }
 
-/// Persistent stateful streaming audio session holding a live `lmflow::Graph`.
+/// Persistent stateful streaming audio session holding a live `lamflow::Graph`.
 ///
 /// Audio kernels constructed via `create()` retain IIR filter memories, pitch delay lines,
 /// oscillator phases, and reverb buffers continuously across `step()` chunks.
 #[wasm_bindgen]
 pub struct AudioGraphSession {
     graph: Graph,
-    poller: lmflow::Poller,
+    poller: lamflow::Poller,
     tick: i64,
 }
 
 impl AudioGraphSession {
-    fn new_inner(yaml: &str) -> lmflow::Result<Self> {
+    fn new_inner(yaml: &str) -> lamflow::Result<Self> {
         register_all_kernels();
         let cfg = prepare_wasm_config(yaml)?;
         let graph = Graph::from_config(cfg)?;
@@ -928,7 +928,7 @@ impl AudioGraphSession {
         channels: usize,
         samples: usize,
         sample_rate: u32,
-    ) -> lmflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
+    ) -> lamflow::Result<(Vec<f32>, usize, usize, u32, GraphTelemetry)> {
         let ts = Timestamp(self.tick);
         self.tick += 1;
         let sr = sample_rate.clamp(8000, 192000);
@@ -1593,8 +1593,8 @@ nodes:
             prev: f32,
             chunks: i64,
         }
-        impl lmflow::Kernel for TestStatefulAudioGain {
-            fn process(&mut self, ctx: &mut lmflow::KernelCtx) -> lmflow::Result<()> {
+        impl lamflow::Kernel for TestStatefulAudioGain {
+            fn process(&mut self, ctx: &mut lamflow::KernelCtx) -> lamflow::Result<()> {
                 let pkt = ctx
                     .input(0)
                     .ok_or_else(|| Error::Kernel("missing audio input".into()))?;
@@ -1769,7 +1769,7 @@ nodes:
         struct Case {
             overflow_yaml: &'static str,
             packets: usize,
-            expected_policy: lmflow::OverflowPolicy,
+            expected_policy: lamflow::OverflowPolicy,
             expected_queued: usize,
             expected_drops: (u64, u64, u64), // (oldest, newest, latest)
             expected_timestamps: &'static [i64],
@@ -1778,7 +1778,7 @@ nodes:
             Case {
                 overflow_yaml: "drop_oldest",
                 packets: 2,
-                expected_policy: lmflow::OverflowPolicy::DropOldest,
+                expected_policy: lamflow::OverflowPolicy::DropOldest,
                 expected_queued: 2,
                 expected_drops: (2, 0, 0),
                 expected_timestamps: &[0, 3, 4],
@@ -1786,7 +1786,7 @@ nodes:
             Case {
                 overflow_yaml: "drop_newest",
                 packets: 2,
-                expected_policy: lmflow::OverflowPolicy::DropNewest,
+                expected_policy: lamflow::OverflowPolicy::DropNewest,
                 expected_queued: 2,
                 expected_drops: (0, 2, 0),
                 expected_timestamps: &[0, 1, 2],
@@ -1794,7 +1794,7 @@ nodes:
             Case {
                 overflow_yaml: "latest",
                 packets: 1,
-                expected_policy: lmflow::OverflowPolicy::Latest,
+                expected_policy: lamflow::OverflowPolicy::Latest,
                 expected_queued: 1,
                 expected_drops: (0, 0, 3),
                 expected_timestamps: &[0, 4],
@@ -1899,7 +1899,7 @@ nodes:
         // Pump before gate packets arrive: down fills join.small (cap 1) then cooperatively blocks.
         pump_to_completion(&graph);
         let mid = graph.input_queue_stats(1, 0).unwrap();
-        assert_eq!(mid.overflow, lmflow::OverflowPolicy::Block);
+        assert_eq!(mid.overflow, lamflow::OverflowPolicy::Block);
         assert!(
             mid.blocked,
             "expected down to be cooperatively blocked on join.small"
@@ -1925,7 +1925,7 @@ nodes:
         }
         assert_eq!(block_ts, vec![0, 1, 2, 3, 4]);
         let st = graph.input_queue_stats(1, 0).unwrap();
-        assert_eq!(st.overflow, lmflow::OverflowPolicy::Block);
+        assert_eq!(st.overflow, lamflow::OverflowPolicy::Block);
         assert!(!st.blocked);
         assert_eq!(st.dropped_packets, 0);
         assert!(st.block_events >= 1);

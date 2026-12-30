@@ -30,7 +30,7 @@
   "heroTitleEn": "AI Monocular Depth & Optical Bokeh",
   "heroDesc": "任意照片一键生成单反大光圈景深、电影人像质感、大气景深雾或微缩移轴效果；点击画面直接点选焦点。",
   "heroDescEn": "Turn any photo into DSLR shallow depth-of-field, cinematic portrait pop, atmospheric mist, or tilt-shift diorama. Click canvas to refocus.",
-  "cliExample": "lmflow run pipelines/depth-bokeh/graph.yaml -- input=portrait.jpg focus_depth=0.78 aperture=14",
+  "cliExample": "lamflow run pipelines/depth-bokeh/graph.yaml -- input=portrait.jpg focus_depth=0.78 aperture=14",
   "defaults": {
     "model": "depth_v2_int8",
     "bokeh_mode": "optical",
@@ -154,7 +154,7 @@
         "title": "尺寸归一化",
         "titleEn": "Resize & Norm",
         "kernel": "StudioResizeNormalize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 16,
         "y": 50
       },
@@ -172,7 +172,7 @@
         "title": "导向边缘精修",
         "titleEn": "Depth Refine",
         "kernel": "StudioDepthNormalize",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 386,
         "y": 50
       },
@@ -181,7 +181,7 @@
         "title": "光学散景合成",
         "titleEn": "Optical Bokeh",
         "kernel": "StudioDepthBokeh",
-        "kind": "lmflow",
+        "kind": "lamflow",
         "x": 576,
         "y": 50
       },
@@ -219,7 +219,7 @@
     ]
   },
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   }
 }

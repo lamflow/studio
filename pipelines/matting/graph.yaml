@@ -1,4 +1,4 @@
-# LMFlow Studio — Preset PPL: AI Matting (/studio/matting)
+# LamFlow Studio — Preset PPL: AI Matting (/studio/matting)
 # Model: {{model}}
 stats: full
 executors:

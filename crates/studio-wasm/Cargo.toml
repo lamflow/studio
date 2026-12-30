@@ -1,17 +1,17 @@
 [package]
-name = "lmflow-studio-wasm"
+name = "lamflow-studio-wasm"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Pure-Rust LMFlow kernels and dataflow graph runtime compiled to WebAssembly for LMFlow Studio"
+description = "Pure-Rust LamFlow kernels and dataflow graph runtime compiled to WebAssembly for LamFlow Studio"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Official published LMFlow core engine from crates.io (includes wasm32 web-time support).
-lmflow = { git = "https://github.com/lmflow-ai/lmflow.git", rev = "88cade259580152822019e8455dd60aa42233bf1" }
+# Official published LamFlow core engine from crates.io (includes wasm32 web-time support).
+lamflow = { git = "https://github.com/lamflow/lamflow.git", rev = "d57a64532914c75fb9e6d1d9e4761688a78b79f5" }
 
 wasm-bindgen = "=0.2.126"
 js-sys = "0.3"

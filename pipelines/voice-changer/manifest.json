@@ -3,8 +3,8 @@
   "order": 13,
   "featured": false,
   "author": {
-    "name": "LMFlow-AI",
-    "github": "lmflow-ai"
+    "name": "LamFlow",
+    "github": "lamflow"
   },
   "name": "语音变声器",
   "nameEn": "Voice Changer",
@@ -20,10 +20,10 @@
   "defaultRuntime": "wasm",
   "nodeCountLabel": "4 节点流式音频图",
   "nodeCountLabelEn": "4-Node Streaming Audio",
-  "summary": "内置麦克风录音、实时 AudioWorklet 流式变音与 6 种音色预设（播客暖声、萝莉/花栗鼠、低沉大叔、赛博机器人、复古对讲机、大教堂回声），全链路运行在有状态 LMFlow 音频算子图，零上传导出 WAV。",
-  "summaryEn": "Record voice, stream live AudioWorklet mic audio, or drop audio files through a 4-node stateful LMFlow DSP graph (Podcast Warm, Chipmunk, Deep Narrator, Cyber Robot, Walkie-Talkie, Cathedral Echo) with A/B waveform audition and WAV export.",
-  "description": "基于 LMFlow AudioGraphSession 常驻有状态图引擎：VoiceNoiseGate → VoicePitchShift（双窗环形延迟线保时变调）→ VoiceTimbreFx（Biquad EQ/环调/梳状共振/带通）→ VoiceMasterLimiter（Schroeder 多抽头混响 + 软限幅）。既支持录音后秒级调参对比，也支持实时流式麦克风逐帧处理。",
-  "descriptionEn": "Powered by LMFlow's stateful AudioGraphSession: VoiceNoiseGate → VoicePitchShift (dual-tap Hann ring-buffer pitch shifter) → VoiceTimbreFx (biquad EQ, ring modulation, metallic comb, radio bandpass) → VoiceMasterLimiter (Schroeder multi-tap reverb + soft limiter) across continuous real-time chunks.",
+  "summary": "内置麦克风录音、实时 AudioWorklet 流式变音与 6 种音色预设（播客暖声、萝莉/花栗鼠、低沉大叔、赛博机器人、复古对讲机、大教堂回声），全链路运行在有状态 LamFlow 音频算子图，零上传导出 WAV。",
+  "summaryEn": "Record voice, stream live AudioWorklet mic audio, or drop audio files through a 4-node stateful LamFlow DSP graph (Podcast Warm, Chipmunk, Deep Narrator, Cyber Robot, Walkie-Talkie, Cathedral Echo) with A/B waveform audition and WAV export.",
+  "description": "基于 LamFlow AudioGraphSession 常驻有状态图引擎：VoiceNoiseGate → VoicePitchShift（双窗环形延迟线保时变调）→ VoiceTimbreFx（Biquad EQ/环调/梳状共振/带通）→ VoiceMasterLimiter（Schroeder 多抽头混响 + 软限幅）。既支持录音后秒级调参对比，也支持实时流式麦克风逐帧处理。",
+  "descriptionEn": "Powered by LamFlow's stateful AudioGraphSession: VoiceNoiseGate → VoicePitchShift (dual-tap Hann ring-buffer pitch shifter) → VoiceTimbreFx (biquad EQ, ring modulation, metallic comb, radio bandpass) → VoiceMasterLimiter (Schroeder multi-tap reverb + soft limiter) across continuous real-time chunks.",
   "tags": [
     "音频管线",
     "实时流式",

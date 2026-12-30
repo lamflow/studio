@@ -1,7 +1,7 @@
-# LMFlow Studio — Browser Video + Audio Dual-Branch Pipeline (/studio/video-av-studio)
-# Runs 100% locally in the browser via LMFlow WASM + lazy JS kernels (zero native install).
+# LamFlow Studio — Browser Video + Audio Dual-Branch Pipeline (/studio/video-av-studio)
+# Runs 100% locally in the browser via LamFlow WASM + lazy JS kernels (zero native install).
 # Video frame branch (video_fx) + Audio PCM branch (a_gate -> a_fx -> a_master) run in real
-# lmflow::Graph instances, synchronized with Web Audio + Canvas MediaRecorder MP4/WebM export.
+# lamflow::Graph instances, synchronized with Web Audio + Canvas MediaRecorder MP4/WebM export.
 stats: full
 executors:
   - { name: video_wasm, type: DelegatingExecutor }

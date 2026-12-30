@@ -1,4 +1,4 @@
-# LMFlow Studio — Preset PPL: Pixelate (/studio/pixelate)
+# LamFlow Studio — Preset PPL: Pixelate (/studio/pixelate)
 stats: full
 executors:
   - { name: web, type: DelegatingExecutor }

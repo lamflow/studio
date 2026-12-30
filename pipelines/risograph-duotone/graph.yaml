@@ -1,4 +1,4 @@
-# LMFlow Studio — Risograph Duotone Hybrid Graph (/studio/risograph-duotone)
+# LamFlow Studio — Risograph Duotone Hybrid Graph (/studio/risograph-duotone)
 # Demonstrates a compiled Rust WASM kernel (StudioEdgeSmooth) chained directly into
 # a lazy-loaded per-pipeline JS custom kernel (RisographDuotone in kernels.mjs).
 stats: full

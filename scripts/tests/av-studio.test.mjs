@@ -430,7 +430,7 @@ test("computeAudioRmsEnvelope & mergeAvDualTelemetry support both dual-branch an
 });
 
 test("new-pipeline.mjs scaffolds valid browser pure-video, dual-branch A/V, and audio community PPLs", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lmflow-studio-scaffold-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lamflow-studio-scaffold-"));
   const scaffolder = path.join(repoRoot, "scripts/new-pipeline.mjs");
   try {
     // 1. Browser pure-Rust video pipeline

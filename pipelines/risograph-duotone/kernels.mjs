@@ -1,9 +1,9 @@
 /**
- * Per-pipeline custom LMFlow JS kernel for /studio/risograph-duotone.
+ * Per-pipeline custom LamFlow JS kernel for /studio/risograph-duotone.
  *
  * Vite automatically code-splits this file into its own tiny chunk and loads it
  * inside the Studio Web Worker ONLY when this pipeline runs.
- * Registered natively into `lmflow::Graph` via `register_js_kernel()`.
+ * Registered natively into `lamflow::Graph` via `register_js_kernel()`.
  */
 
 const INK_PAIRS = {

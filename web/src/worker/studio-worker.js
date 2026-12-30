@@ -1,7 +1,7 @@
 /**
- * LMFlow Studio Web Worker Runtime
+ * LamFlow Studio Web Worker Runtime
  *
- * Runs genuine Rust `lmflow::Kernel` graphs compiled to WASM alongside
+ * Runs genuine Rust `lamflow::Kernel` graphs compiled to WASM alongside
  * WebGPU compute shaders and local AI inference (WebGPU / SIMD fallback,
  * zero COOP/COEP headers) with Cache API model persistence and timeline profiling.
  */
@@ -18,8 +18,8 @@ import initWasm, {
   run_postprocess_graph,
   run_postprocess_with_bg_graph,
   run_dual_rgba_graph,
-} from "../wasm-pkg/lmflow_studio_wasm.js";
-import wasmUrl from "../wasm-pkg/lmflow_studio_wasm_bg.wasm?url";
+} from "../wasm-pkg/lamflow_studio_wasm.js";
+import wasmUrl from "../wasm-pkg/lamflow_studio_wasm_bg.wasm?url";
 import { PIPELINE_KERNEL_LOADERS } from "virtual:studio-kernel-loaders";
 import { AI_MODELS, computeModelInputDims } from "../models.js";
 import { WebGpuStudioEngine, analyzeImageTelemetry } from "./webgpu-kernels.js";
@@ -31,7 +31,7 @@ import {
   yamlNumber,
 } from "./gpu-route-helpers.js";
 
-const MODEL_CACHE_NAME = "lmflow-studio-models-v1";
+const MODEL_CACHE_NAME = "lamflow-studio-models-v1";
 const MAX_CACHE_ENTRIES = 1;
 
 let wasmReadyPromise = null;
@@ -232,7 +232,7 @@ function epText(isGpu, lang) {
 }
 
 function modelCacheKey(modelId) {
-  return `https://lmflow-studio.local/models/${encodeURIComponent(modelId)}.onnx`;
+  return `https://lamflow-studio.local/models/${encodeURIComponent(modelId)}.onnx`;
 }
 
 async function listCachedModelIds() {
@@ -843,10 +843,10 @@ function postSinglePassGpuResult(msg, gpuRes, meta, lang, extra = {}, nodeName =
         timeline,
         dot: "",
         steps: gpuRes.steps,
-        engineLabel: `LMFlow-AI · ${epText(true, lang)}`,
+        engineLabel: `LamFlow · ${epText(true, lang)}`,
         ep: epText(true, lang),
         postBackend: "webgpu",
-        abiVersion: meta.lmflowAbiVersion,
+        abiVersion: meta.lamflowAbiVersion,
         ...extra,
       },
     },
@@ -928,8 +928,8 @@ self.onmessage = async (event) => {
           id,
           progress: true,
           stage: tryAnyGpu
-            ? en ? "Running LMFlow-AI GPU compute pipeline…" : "正在通过 LMFlow-AI 硬件加速处理图像…"
-            : en ? "Running LMFlow-AI local graph…" : "正在通过 LMFlow-AI 引擎处理图像…",
+            ? en ? "Running LamFlow GPU compute pipeline…" : "正在通过 LamFlow 硬件加速处理图像…"
+            : en ? "Running LamFlow local graph…" : "正在通过 LamFlow 引擎处理图像…",
         });
       }
 
@@ -956,10 +956,10 @@ self.onmessage = async (event) => {
                 timeline,
                 dot: "",
                 steps: gpuRes.steps,
-                engineLabel: `LMFlow-AI · ${epText(true, lang)}`,
+                engineLabel: `LamFlow · ${epText(true, lang)}`,
                 ep: epText(true, lang),
                 postBackend: "webgpu",
-                abiVersion: meta.lmflowAbiVersion,
+                abiVersion: meta.lamflowAbiVersion,
               },
             },
             [gpuRes.rgba.buffer]
@@ -1031,10 +1031,10 @@ self.onmessage = async (event) => {
                 timeline,
                 dot: "",
                 steps: 3,
-                engineLabel: "LMFlow-AI · " + epText(true, lang),
+                engineLabel: "LamFlow · " + epText(true, lang),
                 ep: epText(true, lang),
                 postBackend: "webgpu",
-                abiVersion: meta.lmflowAbiVersion,
+                abiVersion: meta.lamflowAbiVersion,
               },
             },
             [gpuRes.rgba.buffer],
@@ -1095,10 +1095,10 @@ self.onmessage = async (event) => {
             dot: outDot,
             diagDot: outDiagDot,
             steps: outSteps,
-            engineLabel: `LMFlow-AI · ${epText(false, lang)}`,
+            engineLabel: `LamFlow · ${epText(false, lang)}`,
             ep: epText(false, lang),
             postBackend: "cpu",
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outRgba.buffer]
@@ -1141,8 +1141,8 @@ self.onmessage = async (event) => {
           nodeId: "feedback_echo",
           done: false,
           stage: en
-            ? "Running LMFlow cyclic feedback loop (" + iterations + " ticks)…"
-            : "正在执行 LMFlow 反馈回路 (" + iterations + " 步迭代)…",
+            ? "Running LamFlow cyclic feedback loop (" + iterations + " ticks)…"
+            : "正在执行 LamFlow 反馈回路 (" + iterations + " 步迭代)…",
         });
         const res = run_feedback_graph(msg.yaml, rgba, msg.width, msg.height, iterations);
         try {
@@ -1185,10 +1185,10 @@ self.onmessage = async (event) => {
             dot: outDot,
             diagDot: outDiagDot,
             steps: outSteps,
-            engineLabel: en ? "LMFlow-AI · Cyclic Loop" : "LMFlow-AI · 反馈回路",
+            engineLabel: en ? "LamFlow · Cyclic Loop" : "LamFlow · 反馈回路",
             ep: epText(false, lang),
             postBackend: "cpu",
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outRgba.buffer]
@@ -1228,8 +1228,8 @@ self.onmessage = async (event) => {
           id,
           progress: true,
           stage: en
-            ? "Validating & running custom LMFlow YAML graph…"
-            : "正在校验并执行自定义 LMFlow YAML 算子图…",
+            ? "Validating & running custom LamFlow YAML graph…"
+            : "正在校验并执行自定义 LamFlow YAML 算子图…",
         });
       }
 
@@ -1282,10 +1282,10 @@ self.onmessage = async (event) => {
             dot: outDot,
             diagDot: outDiagDot,
             steps: outSteps,
-            engineLabel: en ? "LMFlow-AI · Custom YAML" : "LMFlow-AI · 自定义管线",
+            engineLabel: en ? "LamFlow · Custom YAML" : "LamFlow · 自定义管线",
             ep: epText(false, lang),
             postBackend: "cpu",
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outRgba.buffer]
@@ -1332,7 +1332,7 @@ self.onmessage = async (event) => {
             done: false,
             stage: en
               ? `Stage 1/3 · Preprocessing image (${dims.width}×${dims.height})…`
-              : `Stage 1/3 · LMFlow-AI 图像预处理 (${dims.width}×${dims.height})…`,
+              : `Stage 1/3 · LamFlow 图像预处理 (${dims.width}×${dims.height})…`,
           });
         }
 
@@ -1431,7 +1431,7 @@ self.onmessage = async (event) => {
             ep: epText(sessEntry.isGpu, lang),
             stage: en
               ? "Stage 3/3 · Hair-edge GuidedFilter refinement & compositing…"
-              : "Stage 3/3 · LMFlow-AI 发丝边缘精修与合成…",
+              : "Stage 3/3 · LamFlow 发丝边缘精修与合成…",
           });
         }
       } else if (!msg.liveMode) {
@@ -1442,7 +1442,7 @@ self.onmessage = async (event) => {
           done: false,
           stage: en
             ? "Reusing cached AI matte · real-time compositing…"
-            : "复用 AI 抠像蒙版缓存 · LMFlow-AI 实时精修合成…",
+            : "复用 AI 抠像蒙版缓存 · LamFlow 实时精修合成…",
         });
       }
 
@@ -1562,12 +1562,12 @@ self.onmessage = async (event) => {
             timeline,
             dot: postDot,
             steps: postSteps,
-            engineLabel: `LMFlow-AI · ${effectiveEp}`,
+            engineLabel: `LamFlow · ${effectiveEp}`,
             ep: effectiveEp,
             postBackend,
             cacheHit,
             cachedModels,
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         transfers
@@ -1612,7 +1612,7 @@ self.onmessage = async (event) => {
             done: false,
             stage: en
               ? `Stage 1/3 · Preparing depth input (${dims.width}×${dims.height})…`
-              : `Stage 1/3 · LMFlow-AI 深度预处理 (${dims.width}×${dims.height})…`,
+              : `Stage 1/3 · LamFlow 深度预处理 (${dims.width}×${dims.height})…`,
           });
         }
 
@@ -1697,7 +1697,7 @@ self.onmessage = async (event) => {
             ep: epText(sessEntry.isGpu, lang),
             stage: en
               ? "Stage 3/3 · Edge-guided depth refine & optical bokeh…"
-              : "Stage 3/3 · LMFlow-AI 深度边缘对齐与光学散景合成…",
+              : "Stage 3/3 · LamFlow 深度边缘对齐与光学散景合成…",
           });
         }
       } else if (!msg.liveMode) {
@@ -1799,12 +1799,12 @@ self.onmessage = async (event) => {
             timeline,
             dot: postDot,
             steps: postSteps,
-            engineLabel: `LMFlow-AI · ${effectiveEp}`,
+            engineLabel: `LamFlow · ${effectiveEp}`,
             ep: effectiveEp,
             postBackend,
             cacheHit,
             cachedModels,
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         transfers
@@ -1886,7 +1886,7 @@ self.onmessage = async (event) => {
                 : `Stage 2/3 · AI 无缝分块超分 ${tileIdx}/${totalTiles} (${lbl} · ${epText(sessEntry.isGpu, lang)})…`,
             });
 
-            // Stage 1 per tile: Rust LMFlow StudioSrTilePreprocess
+            // Stage 1 per tile: Rust LamFlow StudioSrTilePreprocess
             const tileYaml = buildSrTileYaml(tx, ty, tw, th);
             let inputTensorData, inputShape;
             const preRes = run_preprocess_graph(tileYaml, rgba, srcW, srcH);
@@ -1974,7 +1974,7 @@ self.onmessage = async (event) => {
           ms: cachedSr.onnxMs,
           stage: en
             ? "Stage 3/3 · Scale finish & micro-contrast detail enhancement…"
-            : "Stage 3/3 · LMFlow-AI 超采样定标与微对比度细节增强…",
+            : "Stage 3/3 · LamFlow 超采样定标与微对比度细节增强…",
         });
       } else {
         self.postMessage({
@@ -1988,7 +1988,7 @@ self.onmessage = async (event) => {
         });
       }
 
-      // Stage 3: Rust LMFlow dual-RGBA postprocess graph (StudioSrScaleFinish -> StudioDetailEnhance)
+      // Stage 3: Rust LamFlow dual-RGBA postprocess graph (StudioSrScaleFinish -> StudioDetailEnhance)
       let outRgba, postParsed, postW, postH, postDot, postSteps;
       const postRes = run_dual_rgba_graph(
         msg.postYaml,
@@ -2038,12 +2038,12 @@ self.onmessage = async (event) => {
             dot: postDot,
             steps: postSteps,
             tiles: cachedSr.tiles,
-            engineLabel: `LMFlow-AI · ${effectiveEp}`,
+            engineLabel: `LamFlow · ${effectiveEp}`,
             ep: effectiveEp,
             postBackend: cachedSr.isGpu ? "webgpu" : "cpu",
             cacheHit,
             cachedModels,
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outRgba.buffer]
@@ -2063,8 +2063,8 @@ self.onmessage = async (event) => {
           id,
           progress: true,
           stage: en
-            ? "Running LMFlow streaming audio DSP graph…"
-            : "正在通过 LMFlow 音频算子图处理语音…",
+            ? "Running LamFlow streaming audio DSP graph…"
+            : "正在通过 LamFlow 音频算子图处理语音…",
         });
       }
 
@@ -2101,10 +2101,10 @@ self.onmessage = async (event) => {
             dot: outDot,
             diagDot: outDiagDot,
             steps: outSteps,
-            engineLabel: en ? "LMFlow-AI · Streaming Audio" : "LMFlow-AI · 实时音频流",
+            engineLabel: en ? "LamFlow · Streaming Audio" : "LamFlow · 实时音频流",
             ep: epText(false, lang),
             postBackend: "js",
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outPcm.buffer]
@@ -2203,8 +2203,8 @@ self.onmessage = async (event) => {
                   steps: outSteps,
                   peaks: Array.from(previewPeaks),
                   engineLabel: isEn(audioStreamLang)
-                    ? "LMFlow-AI · Live AudioWorklet"
-                    : "LMFlow-AI · 实时流式变音",
+                    ? "LamFlow · Live AudioWorklet"
+                    : "LamFlow · 实时流式变音",
                 },
               }
             );
@@ -2217,7 +2217,7 @@ self.onmessage = async (event) => {
         ok: true,
         result: {
           started: true,
-          abiVersion: meta.lmflowAbiVersion,
+          abiVersion: meta.lamflowAbiVersion,
         },
       });
       return;
@@ -2278,10 +2278,10 @@ self.onmessage = async (event) => {
             dot: outDot,
             diagDot: outDiagDot,
             steps: outSteps,
-            engineLabel: en ? "LMFlow-AI · Streaming Audio" : "LMFlow-AI · 实时音频流",
+            engineLabel: en ? "LamFlow · Streaming Audio" : "LamFlow · 实时音频流",
             ep: epText(false, lang),
             postBackend: "js",
-            abiVersion: meta.lmflowAbiVersion,
+            abiVersion: meta.lamflowAbiVersion,
           },
         },
         [outPcm.buffer]

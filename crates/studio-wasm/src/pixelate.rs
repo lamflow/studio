@@ -1,8 +1,8 @@
-//! Pixel-art LMFlow kernels:
+//! Pixel-art LamFlow kernels:
 //!   `StudioDownsample` -> `StudioPaletteQuantize` -> `StudioNearestUpscale`
 
-use lmflow::packet::type_id;
-use lmflow::{Kernel, KernelContract, KernelCtx, Result};
+use lamflow::packet::type_id;
+use lamflow::{Kernel, KernelContract, KernelCtx, Result};
 
 use crate::buffer::{clamp_u8, make_rgba, read_rgba};
 
